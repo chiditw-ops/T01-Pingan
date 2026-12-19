@@ -341,7 +341,7 @@ function evaluate(d){
     const only=seq.length===1;
     let blocked=false,hint='';
     if(f.inferred){blocked=true;hint='缺少点位或拍摄时刻，限单图初筛。'}
-    if(only&&[3,4,5].includes(project)){
+    if(only&&[3,4,5].includes(project)&&!r.quality?.density&&!f.actionScene){
      blocked=true;hint+=({3:'需连续照片核对卧姿时长。',4:'需相邻照片核对动作。',5:'需连续照片判断人数变化。'})[project];
      r.title=project===3&&f.boxes.some(o=>o.kind==='倒地')?'疑似卧姿 · 待补图':project===5?'区内 '+r.quality.inside+' 人 · 待补图':'待补连续图';
     }else if(project===4&&(r.motionReview||r.alert&&!r.continuity?.complete)){
@@ -357,7 +357,7 @@ function evaluate(d){
     item.results.push(outcome);
     if(!r.alert){last=null;return}
     const gap=({1:60,2:5,3:5,4:5,5:30,6:0})[project];
-    if(!last||last.title!==r.title||r.gather?.cut||j===0||f.t-seq[j-1].t>gap){
+    if(!last||last.title!==r.title||(r.sequenceCut&&!r.quality?.density)||r.gather?.cut||j===0||f.t-seq[j-1].t>gap){
      last={cam:item.cam,project,title:r.title,indices:[]};d.groups.push(last)
     }
     last.indices.push(f.index);outcome.group=last;
@@ -479,13 +479,14 @@ function results(){
 function span(g){const times=g.indices.map(i=>batch.items[i].t);return times[0]===null?'时刻未知':ctx.clock(times[0])+(times.length>1?' – '+ctx.clock(times.at(-1)):'')}
 function shortLabel(r){
  if(r.failed||r.alert)return r.title;
+ if(r.quality?.density)return '全图估计 '+densityText(r.quality.density.all)+' 人 · 区内估计 '+densityText(r.quality.density.zone)+' 人';
  if(r.project===1||r.project===5)return '全图 '+r.boxes.length+' 人 · 区内 '+r.quality.inside+' 人';
  if(r.project===2)return r.boxes.filter(b=>['机动车','非机动车'].includes(b.kind)).length+' 辆车';
  return r.title
 }
 function annotated(v,r){
  if(!boxes||r.failed)return ctx.resize(v.img,1440);
- return ctx.annotate(r.j,false,r.project===9&&matched.has(active)?matched.get(active):null,{project:r.project,series:r.seq,prefs:r.prefs,heat:false})
+ return ctx.annotate(r.j,false,r.project===9&&matched.has(active)?matched.get(active):null,{project:r.project,series:r.seq,prefs:r.prefs,heat:!!r.quality?.density})
 }
 function draw(v,r){
  const pane=$('ptCanvas'),c=annotated(v,r);

@@ -75,6 +75,16 @@
     return (x,y,garment=false,paint=false)=>{
       const p=4*(Math.min(w-1,Math.floor(clamp(x)*w))+w*Math.min(h-1,Math.floor(clamp(y)*h)));
       const r=data[p]*gain,g=data[p+1]*gain,b=data[p+2]*gain;
+      if(paint==='panel'){
+        const hi=Math.max(r,g,b),chroma=hi-Math.min(r,g,b);
+        if(chroma>=Math.max(16,.36*hi)&&hi>=31)return colour(r*2,g*2,b*2);
+        return hi>=155?2:hi<90?0:1;
+      }
+      if(paint==='surface'){
+        const hi=Math.max(r,g,b),delta=hi-Math.min(r,g,b);
+        const hue=!delta?0:((hi===r?(g-b)/delta:hi===g?2+(b-r)/delta:4+(r-g)/delta)+6)%6*60;
+        return [hi,delta/Math.max(1,hi),hue]
+      }
       if(paint){
         const hi=Math.max(r,g,b),chroma=hi-Math.min(r,g,b);
         if(hi<100&&chroma<Math.max(19,.29*hi))return 0;
@@ -85,8 +95,78 @@
     };
   }
   const sampleBox=(at,b)=>(u,v)=>at(b.x+(u-.5)*b.w,b.y+(v-.5)*b.h,b.label==='person');
+  // Whole-body patches can split a red livery into pink highlights and
+  // dark red panels. Work with circular hue and require agreement across
+  // multiple rows. For neutral vehicles, distinguish grey paint from glass.
+  function panelTone(at,b,old){
+    const bus=b.label==='bus';
+    if(!bus&&(old||!['car','truck'].includes(b.label)))return old;
+    if(area(b)<.05||b.score<.65)return old;
+    const rows=32,cols=40,total=rows*cols;
+    let red=0,rich=0,gold=0,yellow=0,grey=0,neutral=0,redRows=0,goldRows=0,greyRows=0;
+    for(let y=0;y<rows;y++){
+      let r=0,o=0,g=0;
+      for(let x=0;x<cols;x++){
+        const [v,s,h]=at(b.x+((x+.5)/cols-.5)*b.w*.68,b.y+((y+.5)/rows*.61-.34)*b.h,false,'surface');
+        if(s<.18){
+          neutral++;
+          if(v>94&&v<181){grey++;g++}
+        }
+        if(v<70||s<.34)continue;
+        if(h<12||h>334){
+          red++;r++;
+          if(s>.6&&(h>345||h<12))rich++;
+        }
+        if(h>=30&&h<55&&s>.5){
+          gold++;o++;
+          if(h>=36)yellow++;
+        }
+      }
+      if(r>=cols*.33)redRows++;
+      if(o>=cols*.35)goldRows++;
+      if(g>=cols*.60)greyRows++;
+    }
+    if(bus){
+      if(!old&&red>total*.24&&rich>total*.045&&redRows>=6)return '红';
+      // Golden yellow is easily pushed into orange under directional shade.
+      // Preserve orange unless lighter yellow paint is present elsewhere.
+      if(old==='橙'&&gold>=total*.19&&yellow>=gold*.08&&goldRows>=5)return '黄';
+    }else if(neutral>total*.84&&grey>total*.31&&greyRows>=6)return '灰';
+    return old;
+  }
   function objectColour(at,b){
     const sample=sampleBox(at,b),v=bins(),paint=kinds[b.label].endsWith('车');
+    // A bus may have a narrow, shaded livery stripe. Look for colour
+    // extending over multiple sectors of the same horizontal strip.
+    // For motorcycles test the tank, away from the open space above it.
+    let secondary='';
+    if(b.label==='bus'||b.label==='motorcycle'||b.label==='car'||bag(b)){
+      const moto=b.label==='motorcycle',bus=b.label==='bus';
+      const total=bins(),rows=24,cols=36;
+      let stripe='',support=0;
+      for(let y=0;y<rows;y++){
+        const line=bins();
+        for(let x=0;x<cols;x++){
+          const u=(x+.5)/cols-.5,t=(y+.5)/rows;
+          const tone=at(b.x+b.w*u*(moto?.44:.74),b.y+b.h*((moto?.29:bus?.45:.30)+t*(moto?.31:bus?.37:.46)-.5),false,'panel');
+          line[tone]++;total[tone]++;
+        }
+        if(bus)for(let k=3;k<line.length;k++){
+          if(line[k]>=cols*.44&&line[k]>support){support=line[k];stripe=palette[k]}
+        }
+      }
+      const count=rows*cols;
+      if(bag(b)&&total[0]>.58*count&&total[0]+total[1]>.88*count)return '黑';
+      if(bus&&stripe&&total[palette.indexOf(stripe)]>.072*count)secondary=stripe;
+      if(moto){
+        const vivid=total.slice();vivid.fill(0,0,3);
+        if(Math.max(...vivid)>.085*count){
+          const accent=vote(vivid,.48);if(accent)return accent;
+        }
+      }
+      if(b.label==='car'&&total[2]>.36*count&&total[2]>total[0]*1.36&&
+        total[0]+total[1]+total[2]>.89*count)return '白';
+    }
     // Sample central bodywork below the window line. A dark windscreen
     // or bright reflection alone is insufficient to classify the paint.
     if(b.label==='car'&&area(b)>.04){
@@ -106,7 +186,7 @@
       const c=sample(x,y);
       v[c]+=c<3&&paint ? .38 : 1;
     }
-    return vote(v,.29);
+    return vote(v,.29)||secondary;
   }
   function associate(person,gear) {
     const cover=intersection(person,gear)/area(gear);
@@ -223,10 +303,18 @@
       // with a truck. Require separate scene and geometric evidence.
       if(b.label==='truck'&&semantic?.car>.83&&area(b)>.52&&b.w*w>2.15*b.h*h)
         {b.label='car';b.reclassified=true}
+      // A clipped background detection behind a dominant two-wheeler
+      // has little supporting area when most of it is occluded.
+      if((b.label==='bus'||b.label==='truck')&&semantic?.bicycle>.55&&
+         b.score<.8&&b.y-b.h/2<.01&&keep.some(m=>m.label==='motorcycle'&&
+           m.score>.85&&area(m)>.45&&intersection(m,b)>.58*area(b)))continue;
       if(keep.some(a=>{
         if(kinds[a.label]!==kinds[b.label]&&!(bag(b)&&bag(a)))return false;
         const overlap=intersection(a,b);
         const ratio=area(b)/area(a);
+        // A confident, distant vehicle can be nested inside a foreground
+        // vehicle's rectangle. Do not let it veto a much larger detection.
+        if(kinds[b.label]==='机动车'&&ratio>2.5)return false;
         return overlap/(area(a)+area(b)-overlap)>.53||
           (overlap/Math.min(area(a),area(b))>.90&&(b.label!=='person'||ratio<.39||ratio>2.5));
       }))continue;
@@ -248,12 +336,35 @@
       // A partial pack on a cropped torso provides no reliable shirt/trouser evidence.
       if(closeUp&&keep.some(b=>bag(b)&&area(b)>.28))keep.splice(keep.indexOf(subject),1);
     }
+    // A backpack and a suitcase can produce competing detections on the
+    // same region. Only resolve the conflict if the independent scene
+    // classifier and a local backpack box corroborate one another.
+    if(Number(n)===9&&semantic?.backpack>.55&&semantic.backpack>1.5*semantic.suitcase){
+      for(let i=keep.length-1;i>=0;i--){
+        const item=keep[i];
+        if(item.label!=='suitcase'||area(item)<.12)continue;
+        const pack=sorted.find(b=>b.label==='backpack'&&b.score>=.14&&
+          intersection(item,b)>.69*Math.max(area(item),area(b)));
+        if(!pack)continue;
+        const alt=sorted.find(b=>b.label==='handbag'&&b.score>=.1&&
+          intersection(item,b)>.69*Math.max(area(item),area(b)));
+        if(item.score*semantic.suitcase>(pack.score+(alt?.score||0))*semantic.backpack)continue;
+        if(keep.some(b=>bag(b)&&intersection(item,b)>.6*area(b)))keep.splice(i,1);
+        else keep[i]={...pack,reclassified:true};
+      }
+    }
     const people=keep.filter(b=>b.label==='person');
     const carried=new Map(people.map(p=>[p,[]]));
     for(const b of keep){
       if(b.label==='person')continue;
       const clipped=b.x-b.w/2<.01||b.x+b.w/2>.99;
-      const tone=clipped&&b.w*w<.36*b.h*h?'':objectColour(at,b);
+      let tone=clipped&&b.w*w<.36*b.h*h?'':panelTone(at,b,objectColour(at,b));
+      // A foreground vehicle can mask most of a smaller vehicle's paint.
+      // Keep the object box, but don't infer a colour from that shared area.
+      if(tone&&kinds[b.label]==='机动车'){
+        const hidden=keep.some(p=>p!==b&&kinds[p.label]==='机动车'&&area(p)>1.5*area(b)&&p.y>b.y&&intersection(p,b)>.48*area(b));
+        if(hidden||b.score<.55||area(b)<.01&&b.score<.80)tone='';
+      }
       b.tag=(tone?tone+'色':'')+names[b.label];
       if(!bag(b))continue;
       const fits=people.map(p=>[p,associate(p,b)]).filter(v=>v[1]>.38).sort((a,b)=>b[1]-a[1]);
@@ -271,7 +382,7 @@
     const salience=b=>Math.sqrt(area(b))*b.score;
     return keep.sort((a,b)=>salience(b)-salience(a)).map(b=>({
       x:b.x,y:b.y,w:b.w,h:b.h,kind:kinds[b.label],tag:b.tag||names[b.label],
-      confidence:b.score,autoSearch:true,method:b.region?'本机场景语义与色块估位':b.reclassified?'车辆候选 · 场景与宽高比复核':'本机目标检测与局部估色'
+      confidence:b.score,autoSearch:true,method:b.region?'本机场景语义与色块估位':b.reclassified?(bag(b)?'包类候选 · 局部检测与场景复核':'车辆候选 · 场景与宽高比复核'):'本机目标检测与局部估色'
     }));
   };
   window.describeSearchPhoto.exposureFor=image=>gains.get(image)||1;

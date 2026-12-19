@@ -18,7 +18,7 @@ const types=['行人','行李箱','非机动车','机动车','超大包裹','背
 function norm(s){
  return String(s||'').normalize('NFKC').toLowerCase()
  .replace(/(?:雨|遮阳|阳|太阳)?伞/g,'雨伞').replace(/一把|一名|一位/g,'')
- .replace(/[\s的色]/g,'').replace(/深蓝|藏青|天蓝|宝蓝|藏蓝/g,'蓝').replace(/大红|酒红/g,'红').replace(/粉红/g,'粉').replace(/橘/g,'橙').replace(/咖啡|褐/g,'棕')
+ .replace(/的士/g,'出租车').replace(/[\s的色]/g,'').replace(/深蓝|藏青|天蓝|宝蓝|藏蓝/g,'蓝').replace(/大红|酒红/g,'红').replace(/粉红/g,'粉').replace(/橘/g,'橙').replace(/咖啡|褐/g,'棕')
  .replace(/浅|深|一件|一个|一顶|一辆|一条/g,'').replace(/双肩背包|双肩包|书包|背囊|背包|背袋|斜挎包|手提包|挎包|背着包/g,'包')
  .replace(/拉杆箱|旅行箱|行李箱|箱子|行李/g,'箱')
  .replace(/运动服装?|运动上衣|球衣|运动衫|跑步服|骑行服|上衣|衣服|衣裳|外衣|外套|夹克|棉衣|短袖|长袖|卫衣|衬衫|t恤|大衣|衣裤|裙子|上装|冲锋衣|风衣|羽绒服|西装|背心/g,'衣')
@@ -26,7 +26,7 @@ function norm(s){
  .replace(/长裤|短裤|裤子|牛仔裤|运动裤/g,'裤').replace(/棒球帽|鸭舌帽|帽子/g,'帽')
  .replace(/电动自行车|电动车|电瓶车|电单车|自行车|脚踏车|单车|非机动[车車]/g,'非机动车')
  .replace(/(?:双层|两层|雙層)(?=巴士|公交车|大巴)/g,'')
- .replace(/轿车|小汽车|汽车|小车|面包车|摩托车|货车|卡车|公交车|巴士|大巴车?/g,'机动车')
+ .replace(/出租汽车|出租车|计程车|的士|轿车|小汽车|汽车|小车|面包车|摩托车|货车|卡车|公交车|公共汽车|公车|巴士|大巴车?/g,'机动车')
  .replace(/车辆/g,'车').replace(/人[员物]|行人|路人|游客/g,'人')
  .replace(/(衣|裤|包|帽|箱|非机动车|机动车)(?:为|是|呈|穿着|[:：])([红橙黄绿蓝紫黑白灰粉棕青])/g,'$2$1')
  // In a postfix colour list, bind each colour to its own item. Never
@@ -46,6 +46,8 @@ function unparsedCondition(rest,times){
   .slice(0,25)
 }
 function parse(text){
+ text=String(text||'').replace(/[車轎計機紅藍綠黃雙層貨]/g,c=>'车轿计机红蓝绿黄双层货'['車轎計機紅藍綠黃雙層貨'.indexOf(c)]);
+ const taxi=/出租汽车|出租车|计程车|的士/.test(text);
  let q=norm(text).replace(/([零一二三四五六七八九十两〇]+)/g,v=>String(num(v)));
  const tokens=[],notes=[],neg=[],excluded=new Set();
  if(/运动服|运动上衣|球衣|运动衫|跑步服|骑行服/.test(text))notes.push('按上衣检索 · 款式需核对');
@@ -108,8 +110,9 @@ function parse(text){
  if(neg.some(x=>tokens.includes(x)||tokens.some(t=>colors.includes(t[0])&&t.slice(1)===x)))err='检索条件互相冲突，请检查包含与排除项';
  if(mixed)err='请分别检索衣物与独立物品，不推断人与物的归属';
  const bagType=/双肩|背包|书包|背囊/.test(text)?'背包':/手提包/.test(text)?'手提包':'';
- const vehicleType=/公交车|巴士|大巴/.test(text)?'公交车':/货车|卡车/.test(text)?'货车':
-   /摩托车/.test(text)?'摩托车':/轿车|小汽车|小车/.test(text)?'轿车':'';
+ if(taxi)notes.push('按轿车外观检索 · 无法确认营运性质');
+ const vehicleType=/公交车|公共汽车|公车|巴士|大巴/.test(text)?'公交车':/货车|卡车/.test(text)?'货车':
+   /摩托车/.test(text)?'摩托车':taxi||/轿车|小汽车|小车/.test(text)?'轿车':'';
  const unknown=unparsedCondition(rest,times);
  if(!err&&unknown)err='暂不支持「'+unknown+'」这一条件，已停止检索。请改用可检索的外观或时空条件。';
  if(!err&&tokens.includes('人')&&tokens.some(t=>t.endsWith('雨伞')))notes.push('人伞相邻 · 无法确认持握');
@@ -207,6 +210,48 @@ function bodywork(data){
  for(let k=0;k<bands.length;k++)bands[k]/=2*counts[+(k>=stride)];
  return bands;
 }
+// In low light paint hue survives when RGB bins collapse to black. Ignore
+// neutral windows and glare, and require the same chromatic surface in
+// separated vertical sectors. Measurements cannot identify a vehicle.
+function shadowPaint(data){
+ const samples=[],bins=new Uint16Array(36);
+ let dark=0,total=0;
+ for(let i=0;i<data.length;i+=4){
+  const x=(i>>2)%32,y=i>>7;
+  if(y>35||x<2||x>29||data[i+3]<180)continue;
+  const r=data[i],g=data[i+1],b=data[i+2],v=Math.max(r,g,b),delta=v-Math.min(r,g,b);
+  if(v<125)dark++;
+  total++;
+  if(v<50||v>186||delta<Math.max(23,.32*v))continue;
+  const hue=((v===r?(g-b)/delta:v===g?2+(b-r)/delta:4+(r-g)/delta)+6)%6*60;
+  bins[Math.floor(hue/10)]++;samples.push([hue,x,y]);
+ }
+ if(total<500||dark<.5*total||samples.length<.08*total)return null;
+ // A dominant narrow peak is more stable than a circular mean of all
+ // coloured pixels when tail lights reflect strongly off glossy bodywork.
+ const support=bins.map((v,i)=>v+bins[(i+35)%36]+bins[(i+1)%36]);
+ const centre=support.indexOf(Math.max(...support))*10+5;
+ const cols=[0,0,0,0],rows=[0,0,0];
+ let used=0,sum=0;
+ for(const [hue,x,y] of samples){
+  const delta=(hue-centre+540)%360-180;
+  if(Math.abs(delta)>20)continue;
+  cols[Math.floor((x-2)/7)]++;rows[Math.floor(y/12)]++;
+  used++;sum+=delta;
+ }
+ if(used<.08*total||used<.4*samples.length||cols.filter(k=>k>=10).length<2||rows.filter(k=>k>=15).length<2)return null;
+ const angle=(centre+sum/used)*Math.PI/180;
+ return {x:Math.cos(angle),y:Math.sin(angle),dark:dark/total};
+}
+function shadowAgreement(a,b,base){
+ const x=a.shadow,y=b.shadow;
+ if(!x||!y||base<.4)return 0;
+ const shape=Math.min(a.aspect/b.aspect,b.aspect/a.aspect),similar=x.x*y.x+x.y*y.y;
+ if(shape<.79||similar<.98||Math.min(a.aspect,b.aspect)<1.8||Math.max(x.dark,y.dark)<.78)return 0;
+ const bands=a.paint.reduce((s,v,i)=>s+Math.sqrt(v*b.paint[i]),0);
+ if(bands<.60)return 0;
+ return .28*base+.30*similar+.22*bands+.20*shape
+}
 function vehicleScore(a,b,base){
  if(!a.paint||!b.paint||base<.4)return 0;
  const shape=Math.min(a.aspect/b.aspect,b.aspect/a.aspect);
@@ -216,6 +261,48 @@ function vehicleScore(a,b,base){
  const upper=h=>h.subarray(0,colors.length);
  const m=upper(a.paint),n=upper(b.paint);
  const i=m.indexOf(Math.max(...m)),j=n.indexOf(Math.max(...n));
+ // A change of view can expose more glass or wheels than paint.
+ // Compare the chromatic part separately when it is abundant in both
+ // upper panels. Ignore tiny colour fragments such as lights and plates.
+ // Each band has mass .5. A strong, different colour occupying most of
+ // the lower band often belongs to an occluding foreground vehicle.
+ const lower=h=>h.subarray(colors.length);
+ const conflict=(top,bottom)=>{
+   const k=bottom.indexOf(Math.max(...bottom));
+   return !'黑白灰'.includes(colors[k])&&bottom[k]>.28&&top[k]<.055;
+ };
+ if(conflict(m,lower(a.paint))||conflict(n,lower(b.paint)))return 0;
+ const vivid=(h,bottom)=>{
+   const v=h.slice();
+   for(const c of '黑白灰')v[colors.indexOf(c)]=0;
+   const mass=v.reduce((s,n)=>s+n,0),k=v.indexOf(Math.max(...v));
+   // In deep shade, require the same chromatic panel to span both bands.
+   // A small isolated coloured light cannot qualify on its own.
+   const repeated=v[k]>=.12&&v[k]>=.75*mass&&bottom[k]>=.08&&
+     bottom[k]>=.5*v[k];
+   if(mass<.17&&!repeated)return null;
+   return v.map(x=>x/mass);
+ };
+ const x=vivid(m,lower(a.paint)),y=vivid(n,lower(b.paint));
+ if(x&&y&&shape>=.7&&x.indexOf(Math.max(...x))===y.indexOf(Math.max(...y))){
+   // The same hue may straddle adjacent bins in a highlight or shadow.
+   // Smooth neighbouring chromatic bins only after the peak agrees.
+   const smooth=h=>{
+     const ring=[...'红橙黄绿青蓝紫粉'].map(c=>colors.indexOf(c));
+     const out=h.slice();
+     for(let k=0;k<ring.length;k++){
+       const c=ring[k],prev=ring[(k+ring.length-1)%ring.length],next=ring[(k+1)%ring.length];
+       out[c]=.7*h[c]+.15*(h[prev]+h[next]);
+     }
+     return out;
+   };
+   const target=smooth(y);
+   const same=smooth(x).reduce((s,v,k)=>s+Math.sqrt(v*target[k]),0);
+   const bands=a.paint.reduce((s,v,k)=>s+Math.sqrt(v*b.paint[k]),0);
+   if(same>.76&&bands>.61)
+     return Math.max(.22*base+.35*same+.25*bands+.18*shape,
+       i===j&&Math.min(m[i],n[j])>=.23?.27*base+.60*bands+.13*shape:0);
+ }
  if(i!==j||Math.min(m[i],n[j])<.23)return 0;
  const affinity=a.paint.reduce((s,v,k)=>s+Math.sqrt(v*b.paint[k]),0);
  return .27*base+.60*affinity+.13*shape;
@@ -274,7 +361,8 @@ function descriptor(img,b){
  const aspect=b.w*w/(b.h*h);
  const garment=b.kind==='行人'&&b.w*w>=26&&b.h*h>=62?garmentProfile(data):null;
  const paint=b.kind==='机动车'&&b.w*w>=64&&b.h*h>=38?bodywork(data):null;
- const out={key,hist,named,dominant,regional,panel,aspect,garment,paint,core:weight>=200?core.map(v=>v/weight):null};cache.set(b,out);return out;
+ const shadow=paint&&b.w*w>=150&&b.h*h>=65?shadowPaint(data):null;
+ const out={key,hist,named,dominant,regional,panel,aspect,garment,paint,shadow,core:weight>=200?core.map(v=>v/weight):null};cache.set(b,out);return out;
 }
 function safeTag(b){
  const tag=String(b?.tag??'').slice(0,60);
@@ -372,7 +460,12 @@ function find(frames,text='',cam='',start='',end=''){
    }
    if(!hit.length&&(p.tokens.length||p.neg.length))return;
    hit.sort((x,y)=>relevance(y)-relevance(x));
-   out.push({i,f,box:hit[0],matches:hit,count:hit.length,rank:p.tokens.length||p.neg.length?relevance(hit[0]):0});
+   // For a generic car query prefer passenger-size vehicles over buses
+   // or motorcycles. Keep secondary matches available for inspection.
+   const genericCar=!p.vehicleType&&/汽车/.test(p.text);
+   const rank=b=>relevance(b)*(genericCar&&b.autoSearch&&/公交车|摩托车/.test(safeTag(b))?.86:1);
+   if(genericCar)hit.sort((x,y)=>rank(y)-rank(x));
+   out.push({i,f,box:hit[0],matches:hit,count:hit.length,rank:p.tokens.length||p.neg.length?rank(hit[0]):0});
  });
  return out.sort((x,y)=>y.rank-x.rank||x.f.t-y.f.t||x.i-y.i)
 }
@@ -413,11 +506,26 @@ function similar(frames,index,box,cutoff=74){
      // In a compression-damaged crop, a stable shirt and contrasting
      // carried panel are two independent cues. Do not match on colour
      // names alone: a substantial amount of the colour distribution must agree as well.
-     let evidence=affinity;
+     let evidence=affinity,ambiguousBody=false;
      if(i!==index&&b.kind==='机动车'&&b.autoSearch&&anchor.autoSearch){
        const vehicle=t=>safeTag(t).match(/轿车|货车|公交车|摩托车/)?.[0];
-       if(vehicle(b)&&vehicle(b)===vehicle(anchor)&&Math.min(anchor.confidence,b.confidence)>=.6)
+       // Tiny background vehicles can inherit the colour of windows and
+       // other cars. Preserve their direct score but do not boost them
+       // on a partial colour match across very different framing scales.
+       const fraction=b.w*b.h/(anchor.w*anchor.h);
+       const tone=t=>safeTag(t).match(/^([红橙黄绿青蓝紫粉棕黑白灰])色/)?.[1];
+       const agrees=!tone(b)||!tone(anchor)||tone(b)===tone(anchor);
+       if(agrees&&fraction>=.25&&fraction<=4&&vehicle(b)&&vehicle(b)===vehicle(anchor)&&
+          Math.min(anchor.confidence,b.confidence)>=.6)
          evidence=Math.max(evidence,vehicleScore(ref,v,base));
+       // Restrict cross-class comparison to car/truck ambiguity, preserving
+       // the original detector's class and requiring independent paint cues.
+       if(agrees&&tone(b)&&!'黑白灰'.includes(tone(b))&&fraction>=.33&&fraction<=3&&
+          vehicle(b)!==vehicle(anchor)&&
+          [vehicle(b),vehicle(anchor)].every(k=>k==='轿车'||k==='货车')&&Math.min(anchor.confidence,b.confidence)>=.70){
+         const score=shadowAgreement(ref,v,base);
+         if(score>evidence){ambiguousBody=true;evidence=score}
+       }
      }
      if(paired&&affinity>=.57)evidence=affinity+(1-affinity)*(u.bag?.30:.12);
      // The wheels and handle are susceptible to crop jitter. Give some
@@ -458,7 +566,7 @@ function similar(frames,index,box,cutoff=74){
        }
      }
      const score=Math.max(0,Math.min(100,Math.round(100*evidence)));
-     if(score>=cutoff)matches.push({...b,score,colourSimilarity:Math.round(100*base),layoutSimilarity:Math.round(100*layout)});
+     if(score>=cutoff)matches.push({...b,score,ambiguousBody,colourSimilarity:Math.round(100*base),layoutSimilarity:Math.round(100*layout)});
    }
    matches.sort((a,b)=>b.score-a.score);
    if(matches.length)list.push({f,i,box:matches[0],matches,count:matches.length,score:matches[0].score});
@@ -592,7 +700,7 @@ function run(host,ctx){
      '<canvas></canvas><div class="jsq-credit">'+str(source(cur.f))+'　'+str(cur.f.name)+(cur.box?.derived?' · 含像素估色':'')+'</div>'+
      (cur.count>1?'<div class="jsq-chips jsq-objects"><small>同图目标</small>'+cur.matches.map((b,j)=>'<button type="button" data-obj="'+j+'" aria-pressed="'+(j===(s.chosen||0))+'">'+str(safeTag(b)||b.kind)+'</button>').join('')+'</div>':cur.box?'<div class="jsq-single">'+str(cur.box.kind)+(safeTag(cur.box)?'　'+str(safeTag(cur.box)):'')+'</div>':'')+
      (cur.box?'<div class="jsq-evidence">'+(is7?
-       (s.ref===cur.i?'参照目标':('外观相似度 '+cur.box.score+'%　·　颜色分布重合 '+cur.box.colourSimilarity+'%'+(cur.box.kind==='行人'?'　·　分区重合 '+cur.box.layoutSimilarity+'%':'')))+'　仅比较外观，不判断身份':
+       (s.ref===cur.i?'参照目标':('外观相似度 '+cur.box.score+'%　·　颜色分布重合 '+cur.box.colourSimilarity+'%'+(cur.box.kind==='行人'?'　·　分区重合 '+cur.box.layoutSimilarity+'%':'')))+(cur.box.ambiguousBody?'　·　暗光下车身近似，车型分类不一致':'')+'　仅比较外观，不判断身份':
        str(cur.box.method||'本机候选')+(cur.box.autoSearch?'　·　检测置信度 '+Math.round(100*cur.box.confidence)+'%':'')+(cur.box.tag?.includes('邻近')?'　·　人伞相邻，持握未确认':''))+'</div>':'')+
      '<div class="jsq-buttons"><button type="button" data-edit>'+ic('image')+'选为当前图</button><button type="button" data-fix="'+cur.i+'">'+ic('edit')+'校正标注</button><button type="button" data-current="save"'+lock+'>'+ic('down')+'导出图片</button><button type="button" class="jsq-review" data-current="send">'+ic('review')+'送复核</button></div></section>':'';
    const suggested=is7?[]:examplesFor(frames);

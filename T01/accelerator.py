@@ -5,7 +5,7 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import urlsplit
 WINDOW=threading.BoundedSemaphore(2)
-SHAPES={'yolox':('float32',[1,3,640,640]),'pose':('int32',[1,192,192,3]),'clip':('float32',[1,3,224,224]),'crowd':('float32',[1,3,640,640])}
+SHAPES={'points':('float32',[1,3,256,256]),'density':('float32',[1,3,512,512]),'yolox':('float32',[1,3,640,640]),'pose':('int32',[1,192,192,3]),'clip':('float32',[1,3,224,224]),'crowd':('float32',[1,3,640,640])}
 @lru_cache(maxsize=1)
 def available():
     if Path(sys.executable).parent.resolve()!=Path(__file__).resolve().parent/'native'/'python':return False

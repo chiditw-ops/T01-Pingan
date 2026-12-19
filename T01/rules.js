@@ -53,7 +53,8 @@
     const blocked=!!flags.size;
     if(short>=320&&short<480&&candidates.length>=10)flags.add('多人画面短边不足 480 像素');
     const h=Math.min(+original.img?.height||Infinity,height||Infinity);
-    const small=inZone.filter(b=>b.h*h<24).length;
+    // A PET point has a suppression footprint, not a measured head height.
+      const small=inZone.filter(b=>b.method!=='PET'&&b.h*h<24).length;
     if(small>=3&&small>=inZone.length*.3)flags.add(small+' 个区内目标高度不足 24 像素');
     return {total:candidates.length,inside:inZone.length,outside:candidates.length-inZone.length,
       width,height,small,short,blocked,degraded:!!flags.size,reasons:[...flags],reference:null};
@@ -127,6 +128,66 @@
     }
     return match;
   }
+  // Coarse vehicle-panel colours only. Sample below the handlebars,
+  // cache while images live, and never persist or export pixel descriptors.
+  const trafficPanels=new WeakMap();
+  function vehiclePanel(img,b){
+    if(!img||!root.document||!(img.width>0&&img.height>0&&b.w>0&&b.h>0))return null;
+    let cache=trafficPanels.get(img);
+    if(!cache)trafficPanels.set(img,cache=new WeakMap());
+    const key=[b.x,b.y,b.w,b.h].join('/');
+    if(cache.get(b)?.key===key)return cache.get(b).panel;
+    const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+    if(w*b.w<16||h*b.h<22)return null;
+    const c=root.document.createElement('canvas');c.width=8;c.height=6;
+    const ctx=c.getContext('2d',{willReadFrequently:true});
+    if(!ctx)return null;
+    try{
+      ctx.drawImage(img,(b.x-.34*b.w)*w,(b.y-.02*b.h)*h,.68*b.w*w,.4*b.h*h,0,0,8,6);
+      const data=ctx.getImageData(0,0,8,6).data,panel=[];
+      for(let i=0;i<data.length;i+=4){
+        if(data[i+3]<240)return null;
+        const r=data[i],g=data[i+1],blue=data[i+2];
+        panel.push((r+2*g+blue)/4,r-g,blue-g);
+      }
+      cache.set(b,{key,panel});return panel;
+    }catch{return null}
+  }
+  function trafficLinks(prev,next,im1,im2,offset,gap){
+    const edges=[],left=new Map(),right=new Map(),out=new Map();
+    const dense=Math.max(prev.length,next.length)>=4;
+    const type=b=>b.label||(['摩托车','公交车','货车','自行车','轿车'].includes(b.tag)?b.tag:'');
+    const add=(m,k,e)=>{if(!m.has(k))m.set(k,[]);m.get(k).push(e)};
+    for(const a of prev)for(const b of next){
+      if(a.kind!==b.kind||type(a)&&type(b)&&type(a)!==type(b))continue;
+      const d=offset(a,b);
+      if(d>Math.min(.4,.3*gap)+1e-10)continue;
+      let cost=d;
+      if(a.w&&a.h&&b.w&&b.h){
+        const size=Math.max(Math.abs(Math.log(a.w/b.w)),Math.abs(Math.log(a.h/b.h)));
+        if(size>Math.log(dense?1.48:2.1))continue;
+        const motion=Math.hypot((a.x-b.x)/Math.min(a.w,b.w),(a.y-b.y)/Math.min(a.h,b.h));
+        if(dense&&motion>.85)continue;
+        const x=vehiclePanel(im1,a),y=vehiclePanel(im2,b);
+        if(x&&y){
+          const diff=x.reduce((s,c,i)=>s+Math.abs(c-y[i]),0)/48;
+          // In a dense queue proximity is expected by chance; require
+          // actual bodywork evidence too, especially at clipped borders.
+          if(diff>(dense?43:78))continue;
+          cost=.52*diff/64+.28*Math.min(1,motion)+.20*size;
+          if(dense&&cost>.43)continue;
+        }else{
+          if(dense&&(type(a)||type(b)))continue;
+          cost=d+.1*size;
+        }
+      }else if(dense&&(type(a)||type(b)))continue;
+      const e={a,b,cost};edges.push(e);add(left,a,e);add(right,b,e);
+    }
+    const clear=(list,e)=>list.length===1||list[0]===e&&list[1].cost-e.cost>(dense?.075:.025);
+    for(const list of [...left.values(),...right.values()])list.sort((a,b)=>a.cost-b.cost);
+    for(const e of edges)if(clear(left.get(e.a),e)&&clear(right.get(e.b),e))out.set(e.b,e.a);
+    return out;
+  }
   function evaluateJA(n,frames,index,cfg={}) {
     const r={alert:false,title:'尚无图片',detail:'请先导入同一日期的合规图片。',metrics:[],
       hits:[],level:0,timeseries:[],forecast:null,trend:[],context:[]};
@@ -158,10 +219,13 @@
         raw.origin==='blank'&&!raw.edited?'尚未初筛':'';
       if(raw.hash)seen.add(raw.hash);
     }
-    if([3,4,5].includes(n)&&root.compareSequenceView){
+    if([1,2,3,4,5,8].includes(n)&&root.compareSequenceView){
       for(let j=1;j<same.length;j++){
         const p=same[j-1],v=same[j];
-        if(v.t-p.t>(n===5?60:5))continue;
+        if(v.t-p.t>([1,5].includes(n)?60:5)){
+          if(n===1||n===5)v.cut='采集间隔超过 60 秒';
+          continue
+        }
         v.cut=root.compareSequenceView(frames[p.i],frames[v.i]);
         if(n===5){
           const method=f=>f.edited?'edited':f.countMode||f.origin||'';
@@ -170,7 +234,19 @@
       }
     }
     // Multiple images carrying the same timestamp cannot extend duration.
-    const past=same.slice(0,pos+1).filter((f,j)=>j===pos || f.t<same[j+1].t);
+    let past=same.slice(0,pos+1).filter((f,j)=>j===pos || f.t<same[j+1].t);
+    // A new viewpoint changes the physical meaning of image coordinates.
+    // A density field is an aggregate and cannot be matched to individual heads.
+    if([1,2,5].includes(n)){
+      let first=0;
+      for(let j=1;j<past.length;j++){
+        const a=past[j-1],b=past[j];
+        if((n===1||n===5)&&(frames[a.i].density||frames[b.i].density))b.cut='远景密集，无法逐人追踪';
+        if(b.cut)first=j;
+      }
+      if(first)past=past.slice(first);
+      r.sequenceCut=cur.cut||'';
+    }
     const by=k=>boxes.filter(b=>b.kind===k);
     const ids=arr=>arr.map(b=>frame.boxes.indexOf(b));
     const out=(title,detail,metrics,hits=[],alert=hits.length>0)=>({
@@ -192,6 +268,33 @@
         if(!q.blocked)ref=f;
       }
       const q=r.quality=cur.quality;
+      const dm=root.densityFor?.(frame,z);
+      if(dm){
+        const label=root.densityText,zone=dm.zone;
+        q.density=dm;q.degraded=true;q.blocked=true;
+        q.reasons.push('远景重叠，暂停进出、突增和停留判断');
+        r.timeseries=[];
+        r.outlook={minutes:10,points:0,span:0,reliability:'暂停外推',reason:'密度估算不能用于逐人追踪',target:null,etaSeconds:null,advisory:false};
+        q.remote=boxes.filter(o=>people(o)&&o.method==='PET').length;
+        const legend=q.remote?'紫点为常规定位，青点为远景候选 '+q.remote+' 个，均可能漏检或误报。':'圆点为逐个定位的候选。';
+        const detail='全图估计 '+label(dm.all)+' 人。两次估计可能都偏离实际人数。'+legend+'候选数与估计值不相加。';
+        const metrics=[['区内估计',label(zone),'人'],['全图估计',label(dm.all),'人']];
+        if(n===1){
+          const cuts=Array.isArray(c.cuts)?c.cuts.map(Number):[];
+          const ok=cuts.length===3&&cuts.every((v,i)=>num(v)&&v>0&&(!i||v>cuts[i-1]))&&c.area>0&&(cfg.area===undefined||num(cfg.area)&&cfg.area>0);
+          const levels=v=>ok?cuts.filter(k=>v/c.area+Number.EPSILON*k>=k).length:0;
+          const lower=levels(zone.low),upper=levels(zone.high);
+          const title=!ok?'请检查阈值':lower!==upper?'密集画面 · 等级待核实':lower===0?'密集远景 · 需核查':['','黄色 · 估算','橙色 · 估算','红色 · 估算'][lower];
+          r.level=ok&&lower===upper?lower:null;
+          metrics.push(['区内定位候选',m,'个'],['全图定位候选',q.total,'个']);
+          const per=v=>+(v/c.area).toFixed(3);
+          return out(title,detail+(ok?' 统计区按 '+c.area+' ㎡ 估算为 '+per(zone.low)+'–'+per(zone.high)+' 人/㎡。':' 请设置有效面积与阈值。'),metrics,zonePeople,ok&&upper>0);
+        }
+        const exempt=c.allow===true?'区域白名单':c.whitelist===true&&atTime(t,c.from,c.to)?'活动时段豁免':'';
+        r.gather={cut:'密集远景',blocked:true};
+        metrics.push(['持续达标','—','秒'],['围聚门槛',c.min,'人']);
+        return out(exempt||'密集远景 · 需核查',(exempt?'按白名单暂停提示。':'')+detail+' 不能据此认定人员持续聚集。',metrics,[],false);
+      }
       const caveat=q.degraded?' '+q.reasons.join('、')+'。保留本帧计数，不能据此排除风险。':'';
       const series=r.timeseries=past.map(f=>[f.t,f.quality.inside]);
       if(n===1) {
@@ -296,7 +399,7 @@
       for(let i=1; i<past.length; i++){
         const a=past[i-1],b=past[i],gap=b.t-a.t;
         if(gap>5||a.breakReason||b.breakReason) continue;
-        const pair=pairs(a.boxes.filter(vehicles),b.boxes.filter(vehicles),d=>d<=Math.min(.4,.3*gap)+1e-10,offset);
+        const pair=trafficLinks(a.boxes.filter(vehicles),b.boxes.filter(vehicles),frames[a.i].img,frames[b.i].img,offset,gap);
         const count=[...pair].filter(([end,start])=>inside(end)&&!inside(start)&&offset(start,end)>=.004).length;
         totalEntered+=count;
         if(b===cur) {links=pair;entering=count}
@@ -328,7 +431,7 @@
       let title=[entering?'车辆进入禁行区':inZone.length?'禁行区内有车辆':crossed.length?'驶入步行区':'',fast.length?'近人快速穿行':''].filter(Boolean).join(' · ');
       const speedText=fast.length?'近人非机动车位移约 '+max.toFixed(1)+'% 画宽/秒，需复核。':
         links.size?'位移按相邻图片估算，不代表实际车速。':'缺少可配对的相邻图片，无法判断车速或驶入。';
-      const flow=links.size?'禁行区本次驶入 '+entering+' 辆，累计约 '+totalEntered+' 辆次。':totalEntered?'已观察到禁行区累计驶入约 '+totalEntered+' 辆次。':'';
+      const flow=cur.cut?cur.cut+'，已重置车辆轨迹。':links.size?'禁行区本次驶入 '+entering+' 辆，累计约 '+totalEntered+' 辆次。':totalEntered?'已观察到禁行区累计驶入约 '+totalEntered+' 辆次。':'';
       return out(title||'未触发通行提示',flow+(walk?'步行区内 '+street.length+' 辆'+(links.size?'，新增驶入 '+crossed.length+' 辆':'')+'。':'')+speedText,
         [['机动车',by('机动车').length,'辆'],['非机动车',by('非机动车').length,'辆'],['行人',peds.length,'人'],['区内车辆',inZone.length,'辆']],hits);
     }
@@ -367,6 +470,9 @@
         [isFall?'坐蹲排除':'超大包裹',other.length,isFall?'处':'件'],[isFall?'提示门槛':'停留门槛',c.hold,'秒']];
       const reason=[held.length?(isFall?'疑似持续倒地':'持续全脸遮挡'):'',!isFall&&other.length?'超大包裹':''].filter(Boolean);
       const reset=isFall&&!targets.length&&boxes.some(b=>b.motionReset);
+      if(isFall&&!targets.length&&['疑似担架转运','搬运或多人遮挡'].includes(frame.actionScene)){
+        return out(frame.actionScene,'多人遮挡或转运中，卧姿位置无法独立确认。未计入原地持续倒地时长，请结合前后图核查。',metrics,[],false);
+      }
       const title=reason.join(' · ') || (targets.length?'持续时间不足':reset?'计时暂停 · 需连续原图':'未触发提示');
       const detail=targets.length?'同一区域最长持续 '+elapsed+' 秒，间隔超过 5 秒重新计时。':
         reset?'画面重复或位置明显变化，未累计这段时间。请补充同一视角的连续图片。':isFall?'坐下、下蹲等日常动作不计入倒地时长。':'仅判断持续全脸遮挡及超大包裹，不分析服饰风格。';
@@ -393,6 +499,10 @@
       r.context=[...before,cur,...after].map(f=>f.i);
       const complete=before.length===5&&after.length===5;
       r.continuity={before:before.length,after:after.length,complete,maxGap,reasons};
+      if(!contacts.length&&['体育活动情境','拥抱情境','表演情境'].includes(frame.actionScene)){
+        return out(frame.actionScene,(complete?'已收集前后各 5 张同点连续图片。':reasons.join('，')+'。')+'该画面符合日常活动特征，未发现独立的冲突证据。',
+          [['冲突候选',0,'处'],['场景提示',1,'项'],['前序图片',before.length,'张'],['后续图片',after.length,'张']],[],false)
+      }
       const adjacent=!clashes.length&&contacts.some(b=>Number.isFinite(b.change?.adjacentPeak));
       r.motionReview=!!frame.motionReview&&!contacts.length;
       return out(clashes.length?'疑似激烈肢体冲突':r.motionReview?'画面大幅移动 · 需补图':adjacent?'相邻动作 · 已合并提示':contacts.length?'接近动作 · 变化较小':'未见冲突候选',

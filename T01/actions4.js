@@ -58,7 +58,8 @@ async function body(im,b,turn=0){
   const pts={};
   for(let k=5;k<=16;k++){
    const px=(data[3*k+1]-.5)*side,py=(data[3*k]-.5)*side,q=data[3*k+2];
-   const x=b.x+(turn?turn*py:px)/im.width,y=b.y+(turn?-turn*px:py)/im.height;
+   const x=b.x+(turn===2?-px:turn?turn*py:px)/im.width;
+   const y=b.y+(turn===2?-py:turn?-turn*px:py)/im.height;
    if(q>=.19 && x>=0 && x<=1 && y>=0 && y<=1 &&
       abs(x-b.x)<.66*b.w&&abs(y-b.y)<.66*b.h)pts[k]={x,y,q};
   }
@@ -88,27 +89,150 @@ function axis(im,b,pts){
  return {planted,level:w>h*1.08&&(support||parallel||w>1.8*h),upright:h>1.45*w&&hip.y>top.y,
   extended:!!low&&abs(top.x-low.x)>.35*b.w&&parallel,quality:min(top.q,hip.q)}
 }
-async function prone(im,people,s){
+// In a low-angle view a foreshortened body can be hidden behind the
+// detection of a bent helper. Search the near plane in the opposite vertical
+// orientation, then project the measured torso back to the original image.
+// No position is copied or interpolated from another time.
+async function nearPlane(im,helpers){
+ const W=im.width,H=im.height,rev=document.createElement('canvas');
+ rev.width=W;rev.height=H;
+ try{
+  const ct=rev.getContext('2d',{alpha:false});
+  ct.translate(W,H);ct.rotate(Math.PI);ct.drawImage(im,0,0);
+  const sw=min(W,H*1.1),tile={sx:(W-sw)/2,sy:0,sw,sh:.70*H};
+  const raw=personBoxes(await window.yoloPass(rev,tile),im);
+  const candidates=raw.filter(b=>b.aspect>=.65&&b.aspect<1.7&&b.h*H>60&&b.y<b.h*.78)
+    .map(b=>({...b,x:1-b.x,y:1-b.y}))
+    .filter(b=>helpers.some(p=>p.y<b.y&&intersection(p,b)<.35*area(b)&&
+        abs(p.x-b.x)*W<1.5*p.h*H&&p.h>.9*b.h)&&
+       !helpers.some(p=>intersection(p,b)>.56*area(b)))
+    .sort((a,b)=>b.score-a.score).slice(0,2);
+  for(const b of candidates){
+   let pts=await body(im,b,2),confirmed=false;
+   if(![5,6,11,12].every(k=>pts[k])){
+    // A clipped limb may sit just outside the first crop. Require another
+    // detection before retrying on a slightly wider, independent window.
+    if(b.y+b.h/2<.97||(!pts[11]&&!pts[12]))continue;
+    const check=await window.yoloPass(rev,{...tile,flip:true});
+    const other=check.find(a=>a.label==='person'&&a.score>=.45&&iou(a,{...b,x:1-b.x,y:1-b.y})>.56);
+    if(!other)continue;
+    confirmed=true;
+    const alt=await body(im,{x:1-other.x,y:1-other.y,w:other.w*1.1,h:other.h*1.1},2);
+    const edgeFoot=[13,14,15,16].some(k=>pts[k]?.q>=.22&&pts[k].y<min(pts[11]?.y??1,pts[12]?.y??1)-.24*b.h);
+    const consistent=[5,6].every(k=>pts[k]?.q>.25&&alt[k]?.q>.25&&
+      abs(alt[k].y-pts[k].y)<.1*b.h&&abs(alt[k].x-pts[k].x)<.1*b.w);
+    const chain=[0,1].some(j=>pts[5+j]&&pts[11+j]&&
+      pts[5+j].y-pts[11+j].y>.32*b.h&&abs(pts[5+j].x-pts[11+j].x)<.24*b.w);
+    if(edgeFoot&&consistent&&chain&&abs(pts[5].x-pts[6].x)>.25*b.w)return b;
+    pts=alt;
+   }
+   // Both shoulder / hip chains must point towards the lens with a
+   // correct vertical span. Camera-edge occlusion weakens shoulder scores.
+   if(![5,6,11,12].every(k=>pts[k]&&pts[k].q>=(k<=6 ? .26 : .19))||
+      ![0,1].every(j=>pts[5+j].y-pts[11+j].y>.26*b.h))continue;
+   const top=joint(pts,5),hip=joint(pts,11);
+   if(abs(top.x-hip.x)*W>(top.y-hip.y)*H||abs(pts[5].x-pts[6].x)<.23*b.w||
+      top.y<b.y+.12*b.h||abs(pts[5].y-pts[6].y)>.24*b.h)continue;
+   if(!confirmed&&(b.score<.4||top.q<.4||hip.q<.23)){
+    const check=await window.yoloPass(rev,{...tile,flip:true});
+    if(!check.some(a=>a.label==='person'&&a.score>=.45&&iou(a,{...b,x:1-b.x,y:1-b.y})>.56))continue;
+   }
+   return b;
+  }
+  return null
+ }finally{rev.width=rev.height=1}
+}
+// A helper kneeling beside a casualty can attract every joint in the
+// combined detection. Probe the ground below the helper's torso. Accept
+// only a new torso displaced sideways, with a separate extended leg.
+async function belowHelper(im,{b,helper}){
+ const W=im.width,H=im.height,sw=min(W,2*b.w*W),sh=b.h*H;
+ const sx=max(0,min(W-sw,b.x*W-sw/2)),sy=min(H-sh,b.y*H);
+ const group=personBoxes(await window.yoloPass(im,{sx,sy,sw,sh,rotate:true}),im);
+ for(const d of group.filter(q=>q.score>=.6&&q.aspect>=1.6&&
+    intersection(q,b)>.65*area(q)&&q.y>b.y+.15*b.h).slice(0,2)){
+  const pts=await body(im,d),line=axis(im,d,pts);
+  if(!line.level||line.planted||line.quality<.32||![5,6,11,12].every(k=>pts[k]))continue;
+  const shoulder=joint(pts,5),hip=joint(pts,11),dir=Math.sign(b.x-helper.x);
+  if((hip.x-helper.x)*dir<.3*b.w||shoulder.y<helper.y+.25*b.h)continue;
+  const limb=[0,1].some(j=>{
+   const k=pts[13+j],f=pts[15+j];
+   return k&&f&&min(k.q,f.q)>.3&&(k.x-hip.x)*dir>0&&
+    (f.x-k.x)*dir>0&&(f.x-shoulder.x)*dir>.35*d.w;
+  });
+  if(limb)return d;
+ }
+}
+// A first-aid scene may show a person on the ground instead of a transfer.
+// Keep the transfer veto for elevated silhouettes and for a person bracketed
+// by upright helpers with feet below the body. Require measured agreement
+// on the same lower foreground torso in a second pose view.
+async function groundedPose(im,b,pts,line,people){
+ if(!line.level||line.planted||b.score<.35||b.y<.6||b.y+b.h/2<.9)return false;
+ const carriers=people.filter(p=>!p.rotated&&p.aspect<.8&&p.score>.5&&
+  p.h>b.h&&p.y<b.y&&p.y+p.h/2>b.y+b.h/2+.05*p.h&&abs(p.x-b.x)<.85*b.w);
+ if(carriers.some(p=>p.x<b.x)&&carriers.some(p=>p.x>b.x))return false;
+ const paired=b.score>=.6&&people.some(p=>!!p.rotated!==!!b.rotated&&p.score>=.6&&iou(p,b)>.65);
+ const complete=[5,6,11,12].every(k=>pts[k]?.q>=.3);
+ if(!(paired&&line.extended&&line.quality>=.22)&&!(complete&&line.quality>=.35))return false;
+ const zoom=b.rotated?b:{...b,w:b.w*1.2,h:b.h*1.2};
+ const other=await body(im,zoom,b.rotated?-1:0),alt=axis(im,b,other);
+ if(!alt.level||alt.planted||alt.quality<.25)return false;
+ const a=joint(pts,5),h=joint(pts,11),a2=joint(other,5),h2=joint(other,11);
+ if((a.x-h.x)*(a2.x-h2.x)<=0||abs(a.x-a2.x)>.3*b.w||abs(h.x-h2.x)>.3*b.w)return false;
+ if(paired&&line.extended&&alt.extended)return true;
+ if(!complete||alt.quality<.35)return false;
+ if(line.extended&&alt.extended&&line.quality>=.45)return true;
+ // Close-ups may crop the legs out. Both shoulder-to-hip chains must
+ // still span the frame horizontally and agree after a quarter turn.
+ return b.rotated&&[0,1].every(j=>{
+  const t=pts[5+j],u=pts[11+j],v=other[5+j],w=other[11+j];
+  return v&&w&&min(v.q,w.q)>.3&&(t.x-u.x)*(v.x-w.x)>0&&
+   min(abs(t.x-u.x),abs(v.x-w.x))>.35*b.w&&max(abs(t.y-u.y),abs(v.y-w.y))<.2*b.h;
+ });
+}
+async function prone(im,people,s,weak=[]){
  const strongRest=s.yoga>.56&&s.yoga>2.5*s.fall;
  const carried=s.stretcher>.2&&s.stretcher>2.4*s.fall;
  const still=s.sitting>.53&&s.sitting>2.5*s.fall;
  const concern=s.fall>.23&&s.fall*2>max(s.stretcher,s.sitting,s.yoga,s.standing);
+ // Reuse the scene embedding. In contact sport the detector often joins
+ // two upright opponents into a wide silhouette, even in both rotations.
+ const sport=s.contact?.sport||0,athletic=sport>.59&&sport>2.2*(s.contact?.fight||0);
  const upright=people.filter(d=>!d.rotated&&d.score>=.27).sort((a,b)=>b.score-a.score);
  const broad=people.filter(d=>d.aspect>=.94&&d.w*im.width>=30&&d.h*im.height>=12&&d.score>=.23);
  // A crouching helper and a prone person may have overlapping projected
  // bounds. In an emergency-like scene, test rotated hypotheses first.
  const ranked=b=>b.score+.16*min(3,b.aspect)+(b.rotated?(concern ? .50 : .07):0);
  const possibilities=select(broad.sort((a,b)=>ranked(b)-ranked(a)),3);
- const hits=[];
- const memory={normal:strongRest||carried||still,mode:3,support:[],extended:[]};
+ const hits=[],recumbent=[],recheck=[];
+ let combined;
+ const memory={normal:strongRest||carried||still,mode:3,support:[],extended:[],carried};
+ // A transfer is a scene cue, never a box or a substitute for measured posture.
+ // Look for two distinct upright people at comparable scale in the same area.
+ if(carried){
+  const nearby=select(upright.filter(p=>p.score>.44&&p.aspect<.85&&p.h*im.height>=45));
+  const together=nearby.some((p,i)=>nearby.slice(i+1).some(q=>{
+   const h=min(p.h,q.h),gap=abs(p.x-q.x)*im.width/im.height;
+   return max(p.h,q.h)<1.8*h&&abs(p.y-q.y)<.55*h&&gap>.32*h&&gap<1.65*h;
+  }));
+  if(together)memory.transfer=s.stretcher;
+ }
  fallFrames.set(im,memory);
  for(const b of possibilities){
   // A horizontal silhouette can also be a group, a seated subject or a
   // transfer. Require both support and pose if contrary evidence is strong.
   const overlaps=upright.filter(o=>o.aspect<.86&&o.score>=.39&&intersection(o,b)>.65*area(o));
-  if(overlaps.length>1&&!concern)continue;
-  if(carried&&b.aspect<1.55&&!concern)continue;
+  // Small bystanders in the background can project into a foreground
+  // subject. Keep the group veto unless both detector orientations agree
+  // and the foreground pose has a reliable shoulder-to-leg axis.
+  const crowded=overlaps.length>1&&!concern;
+  if(crowded&&(b.score<.65||overlaps.some(p=>p.h>.65*b.h)||
+      !broad.some(p=>!!p.rotated!==!!b.rotated&&p.score>=.6&&iou(p,b)>.65)))continue;
+  const lower=carried&&!athletic&&!strongRest&&b.y>=.6&&b.y+b.h/2>=.9&&b.score>=.35;
+  if(!lower&&carried&&b.aspect<1.55&&!concern&&(s.stretcher>.7||b.aspect<1.15||b.score<.45))continue;
   let joints=await body(im,b),line=axis(im,b,joints);
+  if(crowded&&!(line.level&&line.extended&&line.quality>=.35))continue;
   if(line.planted&&!line.extended){
    hits.push(human(b,'行人','双腿支撑 · 低姿态待核'));
    continue;
@@ -117,11 +241,40 @@ async function prone(im,people,s){
    const alt=axis(im,b,await body(im,b,-1));
    if(alt.level&&(!line.upright||alt.quality>line.quality))line=alt;
   }
-  const transverse=line.level&&(line.extended||b.aspect>1.18||concern);
+  // Perspective can project a straight body diagonally. Require two
+  // continuous shoulder-hip-knee-ankle chains, with no seated knee bend.
+  const diagonal=!line.level&&!line.upright&&!line.planted&&!athletic&&concern&&
+    b.rotated&&b.score>=.6&&b.aspect>=1.1&&[0,1].every(j=>{
+      const pts=[5,11,13,15].map(k=>joints[k+j]);
+      if(!pts.every(p=>p&&p.q>.35))return false;
+      const dx=(pts[3].x-pts[0].x)*im.width,dy=(pts[3].y-pts[0].y)*im.height;
+      const len=Math.hypot(dx,dy);
+      if(abs(dx)<.45*b.w*im.width||abs(dx)<.8*abs(dy))return false;
+      return pts.slice(1).every((p,i)=>{
+       const x=(p.x-pts[i].x)*im.width,y=(p.y-pts[i].y)*im.height;
+       return Math.hypot(x,y)>.1*len&&x*dx+y*dy>.85*len*Math.hypot(x,y);
+      });
+    });
+  const grounded=lower&&await groundedPose(im,b,joints,line,people);
+  const transverse=grounded||diagonal||line.level&&(line.extended||b.aspect>1.18||concern);
+  if(athletic&&!(transverse&&line.quality>=.25&&(line.extended||b.aspect>1.85))){
+   if(!b.rotated)hits.push(human(b,'行人','运动情境 · 缺少独立卧姿证据'));
+   continue;
+  }
+  // A partly occluded or curled subject may have a long shoulder-to-leg
+  // projection, while the short shoulder-to-hip segment is inconclusive.
+  if(!transverse&&!memory.normal&&!athletic&&!b.rotated&&b.score>=.45&&
+     !line.upright&&line.extended&&line.quality>=.3&&b.aspect>=1.2&&b.w<.35)recheck.push(b);
+  if(!combined&&concern&&!memory.normal&&!athletic&&!b.rotated&&line.upright&&
+     line.quality>.35&&b.score>=.6&&b.aspect>1&&b.h*im.height>=90){
+   const helper=joint(joints,5),hip=joint(joints,11);
+   if(abs(helper.x-b.x)>.18*b.w&&abs(hip.x-b.x)>.18*b.w&&
+      (helper.x-b.x)*(hip.x-b.x)>0&&helper.y<b.y-.12*b.h)combined={b,helper};
+  }
   const supported=b.rotated&&b.aspect>1.55&&b.score>=.48||b.aspect>1.85&&b.score>=.52||
     b.edgeCheck&&b.aspect>2.3&&b.score>=.30&&!line.upright;
   const occluded=concern&&b.aspect>=1.3&&b.rotated&&b.score>.34;
-  const resting=strongRest||carried||still&&!transverse;
+  const resting=strongRest||carried&&!grounded||still&&!transverse;
   const cushion=line.upright&&b.aspect<2.1&&!occluded;
   // A broad box alone commonly covers a crouching torso and bent legs.
   // Keep ambiguous genuine detections available for temporal comparison.
@@ -133,6 +286,14 @@ async function prone(im,people,s){
   let tag=alertable?(transverse?'横卧姿态 · 待核持续时长':'横向轮廓 · 姿态待核'):
    strongRest?'躺卧休息情境 · 需核对':carried?'可能处于转运中':'低姿态 · 需核对';
   const row=human(b,alertable?'倒地':'行人',tag);
+  if(alertable&&grounded){
+   row.tag='前景卧姿复核 · 待核持续时长';row.measuredAxis=true;
+   delete memory.transfer;
+  }
+  if(alertable&&diagonal)row.tag='斜向卧姿 · 待核持续时长';
+  if(carried&&s.stretcher<.7&&!strongRest&&!athletic&&s.fall>.1&&
+     transverse&&line.extended&&line.quality>=.28&&b.score>=.45)recumbent.push(row);
+  if(alertable&&transverse&&line.quality>=.22&&concern)row.measuredAxis=true;
   if(b.edgeCheck)row.tag='边缘局部复检 · '+row.tag;
   if(strongRest&&!carried&&!still&&(transverse||supported&&!line.upright)&&b.score>.45){
    row.restPose=true;
@@ -143,11 +304,73 @@ async function prone(im,people,s){
   }
   hits.push(row);
  }
+ // A single carried person is compatible with a transfer. Multiple separate
+ // shoulder-to-leg axes at different heights warrant a posture review even
+ // if an ambiguous scene classifier suggests a stretcher.
+ if(recumbent.some((p,i)=>recumbent.slice(i+1).some(q=>
+    intersection(p,q)<.1*min(area(p),area(q))&&abs(p.y-q.y)>.45*(p.h+q.h)))){
+  for(const p of recumbent)Object.assign(p,{kind:'倒地',tag:'多人卧姿 · 待核持续时长',measuredAxis:true});
+  delete memory.transfer;
+ }
+ if(recheck.length&&!hits.some(h=>h.kind==='倒地')&&typeof window.yoloPass==='function'){
+  const b=recheck[0],sw=min(im.width,2*b.w*im.width),sh=min(im.height,2*b.h*im.height);
+  const sx=max(0,min(im.width-sw,b.x*im.width-sw/2)),sy=max(0,min(im.height-sh,b.y*im.height-sh/2));
+  const local=personBoxes(await window.yoloPass(im,{sx,sy,sw,sh}),im)
+    .find(d=>d.score>=.55&&d.aspect>=1.15&&iou(d,b)>.6);
+  if(local){
+   const line=axis(im,local,await body(im,local));
+   if(line.level&&line.extended&&!line.planted&&line.quality>=.28)
+    hits.push({...human(local,'倒地','局部复检横卧姿态 · 待核持续时长'),measuredAxis:true});
+  }
+ }
+ if(combined&&!hits.some(h=>h.kind==='倒地')&&typeof window.yoloPass==='function'){
+  const local=await belowHelper(im,combined);
+  if(local)hits.push({...human(local,'倒地','遮挡复检横卧姿态 · 待核持续时长'),measuredAxis:true});
+ }
+ // A person lying towards the lens can have a nearly square projection.
+ // Check the inverted shoulder/hip chain in a compact rotation proposal.
+ // Do not promote a responder who is standing or bent over the subject.
+ if(concern&&!memory.normal){
+  const compact=select(people.filter(b=>b.rotated&&b.score>=.3&&b.aspect>=.75&&b.aspect<=1.55&&
+   b.h*im.height>=48&&!upright.some(p=>p.aspect<.8&&p.score>.6&&intersection(p,b)>.45*area(p)))
+   .sort((a,b)=>b.score-a.score),2);
+  for(const b of compact){
+   if(hits.some(p=>p.kind==='倒地'&&iou(p,b)>.55))continue;
+   const pts=await body(im,b,2);
+   if(![5,6,11,12].every(k=>pts[k]&&pts[k].q>=(k<=6 ? .4 : .2)))continue;
+   if(![0,1].every(j=>pts[5+j].y-pts[11+j].y>.22*b.h))continue;
+   const shoulder=joint(pts,5),hip=joint(pts,11);
+   if(abs(shoulder.x-hip.x)*im.width>(shoulder.y-hip.y)*im.height||
+      abs(pts[5].x-pts[6].x)<.22*b.w||shoulder.y<=b.y)continue;
+   // Reject a coarser proposal enclosing both this body and a helper.
+   for(let i=hits.length-1;i>=0;i--){
+    const d=hits[i];
+    if(d.kind==='倒地'&&area(d)>1.6*area(b)&&intersection(d,b)>.75*area(b)&&
+       upright.some(p=>p.aspect<.8&&p.score>.6&&intersection(p,d)>.5*area(p)&&
+        intersection(p,b)<.15*area(p)))hits.splice(i,1);
+   }
+   hits.push({...human(b,'倒地','纵向卧姿 · 待核持续时长'),measuredAxis:true});
+  }
+ }
+ // Only test an obscured near-plane hypothesis when another person is
+ // visible and the image itself contains evidence for a possible fall.
+ if(concern&&!memory.normal&&!hits.some(h=>h.kind==='倒地')&&typeof window.yoloPass==='function'){
+  const helpers=upright.filter(o=>o.score>=.55&&o.aspect<.85&&o.h>.3);
+  if(helpers.length&&helpers.length<=3){
+   const near=await nearPlane(im,helpers);
+   if(near)hits.push({...human(near,'倒地','近景纵向卧姿 · 待核持续时长'),measuredAxis:true});
+  }
+ }
  // A responder bending over another person can hide the horizontal
  // silhouette in one orientation. Confirm it with a second detector pass
  // from the opposite direction. Never promote the responder's own box or
  // invent a location from scene-level scores.
- if(concern&&!strongRest&&!carried&&!still&&!hits.some(h=>h.kind==='倒地')&&
+ // A weak elongated proposal may include only a fragment of the person
+ // in the upright pass. It can trigger a check, never be shown by itself.
+ const partial=!concern&&weak.find(b=>b.rotated&&b.label==='person'&&b.score>=.08&&b.score<.23&&
+  b.w*im.width>1.8*b.h*im.height&&b.w>.2&&b.h>.08&&upright.some(p=>p.score>.5&&
+    p.w<.7*b.w&&p.aspect<1.3&&intersection(p,b)>.65*area(p)));
+ if((concern||partial)&&!athletic&&!strongRest&&!carried&&!still&&!hits.some(h=>h.kind==='倒地')&&
     typeof window.yoloPass==='function'){
   const flipped=document.createElement('canvas');
   flipped.width=im.width;flipped.height=im.height;
@@ -157,10 +380,20 @@ async function prone(im,people,s){
    const extra=personBoxes(await window.yoloPass(flipped,{rotate:true}),im)
       .filter(d=>d.rotated&&d.aspect>=1.55&&d.score>=.42&&d.w*im.width>=30)
       .map(d=>({...d,x:1-d.x})).sort((a,b)=>b.score-a.score);
-   let alternate=extra.find(d=>broad.some(p=>iou(p,d)>.18));
+   let alternate=concern&&extra.find(d=>broad.some(p=>iou(p,d)>.18));
+   if(partial){
+    const d=extra.find(b=>b.score>.55&&b.aspect>1.8&&iou(b,partial)>.5);
+    if(d){
+     const line=axis(im,d,await body(im,d));
+     if(line.level&&line.extended&&!line.planted&&line.quality>=.25){
+      const cross=axis(im,d,await body(im,d,1));
+      if(cross.level&&cross.extended&&!cross.planted&&cross.quality>=.35)alternate=d;
+     }
+    }
+   }
    // When an occluded body is seen only from the opposite orientation,
    // ask the joint model to confirm its axis on the unmodified image.
-   if(!alternate&&extra.length&&s.fall>.46&&extra[0].score>=.53){
+   if(concern&&!alternate&&extra.length&&s.fall>.46&&extra[0].score>=.53){
     const d=extra[0],support=axis(im,d,await body(im,d,1));
     if(support.level&&support.extended&&support.quality>=.25)alternate=d;
    }
@@ -227,14 +460,15 @@ async function contact(im,people,s){
  const tame=max(s.sport||0,s.performance||0,s.hug||0);
  const excluded=tame>.59&&tame>2.2*(s.fight||0);
  const normal=s.sport===tame?'体育活动情境':s.hug===tame?'拥抱情境':'表演情境';
- const boxes=list.map(b=>human(b,'行人',excluded?normal+' · 待核':'人体候选'));
- const close=pairs(im,list.filter(b=>b.h*im.height>=32&&b.aspect<=1.55).slice(0,36));
+ const boxes=list.map(b=>human(b));
  const context={normal:excluded,proximity:[],mode:4,person:list,tame,scene:s.fight||0};
  contactFrames.set(im,context);
  if(excluded){
-  // Do not label every person in a training group as involved in a fight.
+  // Context belongs to the frame. Never assign a group action to bystanders.
+  if(list.length>=2)context.sceneLabel=normal;
   return boxes;
  }
+ const close=pairs(im,list.filter(b=>b.h*im.height>=32&&b.aspect<=1.55).slice(0,36));
  const used=new Map();
  for(const pair of close){
   const {a,b}=pair;
@@ -267,7 +501,7 @@ window.actionPhoto=async function(im,detections,n,s){
     if(local)people.push({...local,edgeCheck:true});
    }
   }
-  return prone(im,people,s);
+  return prone(im,people,s,detections);
  }
  if(+n===4)return contact(im,people,s);
  return [];
@@ -317,6 +551,7 @@ window.compareSequenceView=(a,b)=>{
  const m=movement(a.img,b.img,field);
  if(m.energy>48&&m.high>.58&&m.low>.58)return '视角或曝光突变';
  if(m.energy===0&&a.hash&&b.hash)return '画面内容重复';
+ if(b.boxes?.some(d=>d.kind==='倒地'&&d.poseShift))return '主体或机位明显移动';
  return '';
 };
 function sameView(a,b){
@@ -332,6 +567,12 @@ function refineFall(a,b){
   const m=movement(a.img,b.img,d);
   const shift=distances(prev,d,b.img)/max(1,d.w*b.img.width);
   if(m.energy===0||m.out>.42||shift>.22&&max(m.high,m.low)>.33){
+   // A change of view interrupts timing, not an independently observed
+   // posture. Keep the frame-level candidate while breaking the track.
+   if(m.energy>0&&d.measuredAxis){
+    d.poseShift=true;d.originalPosture=d.tag;d.tag='卧姿已检出 · 位移较大，重新计时';
+    continue
+   }
    d.kind='行人';d.originalPosture=d.tag;
    d.tag=m.energy===0?'画面重复 · 暂停计时':'主体或机位明显移动 · 暂停计时';
    d.motionReset=true;
@@ -414,10 +655,43 @@ function followDrop(rows,i){
   if(descent){d.originalRest=d.tag;d.followedDrop=true;d.kind='倒地';d.tag='直立后快速降低并持续横卧 · 需核对'}
  }
 }
+// An elevated, weak silhouette fixed above a nearby person's body in a
+// transfer-like scene can be equipment. Retain its outline for review.
+function screenBackground(a,b,c){
+ if(!sameView(a,b)||!sameView(b,c)||window.compareSequenceView(a,b)||window.compareSequenceView(b,c))return;
+ for(const d of b.boxes){
+  if(d.kind!=='倒地'||d.confidence>=.55||d.followedDrop)continue;
+  // Suppress only an isolated, low-scoring silhouette co-located with a
+  // stable upright detection on three consecutive views. Never remove a
+  // posture supported by a second prone frame or an independent body axis.
+  if(d.confidence<.4&&!d.measuredAxis&&!d.bridged&&
+     [a,c].every(f=>!f.boxes.some(o=>o.kind==='倒地'&&iou(o,d)>.25))){
+   const standing=b.boxes.find(q=>q.kind==='行人'&&q.confidence>.75&&!q.motionReset&&
+     q.h*b.img.height>1.3*q.w*b.img.width&&intersection(q,d)>.42*area(q));
+   if(standing&&[a,c].every(f=>f.boxes.some(q=>q.kind==='行人'&&
+      q.confidence>.7&&iou(q,standing)>.46&&!q.motionReset))){
+    d.originalPosture=d.tag;d.motionReset=true;d.kind='行人';d.tag='与持续直立轮廓重叠 · 弱候选待核';
+    continue
+   }
+  }
+  const higher=b.boxes.some(q=>q.kind==='行人'&&q.confidence>.7&&q.h>2*d.h&&
+    abs(q.x-d.x)<.75*(q.w+d.w)&&d.y+d.h/2<q.y-.25*q.h);
+  if(!higher)continue;
+  // Ignore activity along the edge where the nearer person can pass in front.
+  const core={...d,w:d.w*.75,h:d.h*.75};
+  const staticShape=[a,c].some(f=>f.boxes.some(o=>iou(o,d)>.9))&&
+   [a,c].every(f=>fallFrames.get(f.img)?.carried&&f.boxes.some(o=>iou(o,d)>.65)&&
+    movement(f.img,b.img,core).high<.025&&movement(f.img,b.img,core).low<.025);
+  if(staticShape){
+   d.originalPosture=d.tag;d.motionReset=true;d.kind='行人';d.tag='高位静止轮廓 · 姿态待核';
+  }
+ }
+}
 function reinforceFall(a,b,c){
  const mid=fallFrames.get(b.img);
  if(!mid||mid.mode!==3||mid.normal||!mid.support.length||!sameView(a,b)||!sameView(b,c)||
-    c.t-a.t>4||b.boxes.some(o=>o.motionReset||o.kind==='倒地'||o.kind==='坐蹲'))return;
+    c.t-a.t>4||window.compareSequenceView(a,b)||window.compareSequenceView(b,c)||
+    b.boxes.some(o=>o.motionReset||o.kind==='倒地'||o.kind==='坐蹲'))return;
  const valid=v=>v.kind==='倒地'&&!v.manual&&!v.bridged&&v.confidence>=.35;
  for(const d of mid.support){
   const l=a.boxes.find(o=>valid(o)&&iou(d,o)>.5),r=c.boxes.find(o=>valid(o)&&iou(d,o)>.5);
@@ -517,14 +791,20 @@ window.actionSequence=function(frames,n){
   if(!groups.has(k))groups.set(k,[]);
   const eligible=f.neural===true&&!f.edited&&!f.boxes.some(b=>b.manual);
   groups.get(k).push({f,eligible});
+  delete f.actionScene;
   if(n===4)delete f.motionReview;
   if(!eligible)continue;
+  const label=n===4&&contactFrames.get(f.img)?.sceneLabel;
+  if(label)f.actionScene=label;
   if(n===4){f.boxes=f.boxes.filter(b=>!b.actionMotion)}
   if(n===3)for(const b of f.boxes)if(b.followedDrop){
    b.kind='行人';b.tag=b.originalRest;delete b.originalRest;delete b.followedDrop;
    delete b.motionReset;delete b.originalPosture;
   }
   if(n===3)f.boxes=f.boxes.filter(b=>!b.bridged);
+  if(n===3)for(const b of f.boxes)if(b.poseShift){
+   b.tag=b.originalPosture;delete b.originalPosture;delete b.poseShift;
+  }
   if(n===3)for(const b of f.boxes)if(b.motionReset){
    b.kind='倒地';b.tag=b.originalPosture||'横卧姿态 · 待核持续时长';delete b.motionReset;
   }
@@ -532,13 +812,26 @@ window.actionSequence=function(frames,n){
  for(const group of groups.values()){
   group.sort((l,r)=>l.f.t-r.f.t);
   const rows=group.map(o=>o.eligible?o.f:null);
+  if(n===3)for(const [i,f] of rows.entries()){
+   if(!f)continue;
+   const transfer=fallFrames.get(f.img)?.transfer;
+   if(!transfer)continue;
+   const linked=[rows[i-1],rows[i+1]].some((q,j)=>q&&
+     (j?sameView(f,q):sameView(q,f))&&!window.compareSequenceView(f,q)&&
+     fallFrames.get(q.img)?.transfer>.3);
+   if(transfer>.7||transfer>.5&&linked)f.actionScene='疑似担架转运';
+   else if(transfer>.4||transfer>.3&&linked)f.actionScene='搬运或多人遮挡';
+  }
   for(let i=1;i<rows.length;i++){
    if(!rows[i]||!rows[i-1])continue;
    if(n===3){startDrop(rows,i);followDrop(rows,i);refineFall(rows[i-1],rows[i])}
    if(n===4&&rows[i+1])refineContact(rows[i-1],rows[i],rows[i+1]);
   }
   if(n===3)for(let i=1;i+1<rows.length;i++){
-   if(rows[i-1]&&rows[i]&&rows[i+1])reinforceFall(rows[i-1],rows[i],rows[i+1])
+   if(rows[i-1]&&rows[i]&&rows[i+1]){
+    screenBackground(rows[i-1],rows[i],rows[i+1]);
+    reinforceFall(rows[i-1],rows[i],rows[i+1]);
+   }
   }
   if(n!==4)continue;
   const events=[];

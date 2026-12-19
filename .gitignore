@@ -19,3 +19,8 @@ T01/model/wasm.js
 *.png
 *.webp
 *.mp4
+T01/model/density.js
+T01/model/points.js
+*.safetensors
+*.onnx
+*.js.part

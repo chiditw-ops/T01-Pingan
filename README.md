@@ -2,6 +2,10 @@
 
 本仓库是 48 号选手的 T01 独立源码。包含十项业务页面、推理接口、本机服务、SQLite 建表逻辑与测试。桌面包另含 Python 环境、模型和核验资料。源码仓不分发原始照片、模型大文件、密钥、账号或业务记录。
 
+## 复测 18 更新
+
+01、05 增加双尺度密度估计与远景头部候选点。热力图中的常规检测和远景点与密度估计不可相加，远景点也不用于跟踪。严重遮挡仍可能漏检。03、04 的连续动作提示需要同机位时序证据。06、07、09 更新了物品候选与检索。原操作录像对应提交 `f5d879d`。
+
 ## 运行
 
 推荐 Windows 10/11 x64、8 核 CPU、16 GB 内存、2 GB 程序空间，另留证据与备份空间。使用 Chrome 或 Edge。初次安装准备 Python 3.11 x64 以及 Microsoft Visual C++ 运行库。请确认各上游模型及组件许可适用于所需场景。首次安装依赖和下载模型需要联网，分析无需外接 API 或独立显卡。
@@ -15,6 +19,14 @@
     run.cmd
 
 已有桌面包时，模型准备步骤可改为 `python prepare_models.py --from-dir "完整安装目录\T01\model"`。脚本核对每个模型的长度和 SHA-256。上游版本变化或下载不完整时会中止。用已激活的环境运行 `run.cmd`。用终端中显示的一次性初始化码在本机建立管理员账号。首次启动请保留控制台，按 Ctrl+C 停止。单机地址为 http://127.0.0.1:8741/ ，不要暴露到公网。执行测试可在 T01 目录运行 `python -B -X utf8 -m unittest discover -s tests`。
+
+安装脚本核对 7 个本地推理文件。首次在线准备时，会将 [PET 原始权重](https://huggingface.co/Awiros/crowd-counting-and-localization/blob/b5e482a0108b1a9a1051078141fedc95446eb96b/PET_Finetuned.safetensors) 转为 ONNX。若下载中断，可使用 `python prepare_models.py --pet-checkpoint "本地路径\PET_Finetuned.safetensors"`。离线复制请使用含 density.js 和 points.js 的复测 18 模型目录。安装时建议预留 3 GB 空间。
+
+可用 Node.js 在仓库根目录执行以下规则测试。
+
+    node T01/tests/density-rules.cjs
+    node T01/tests/points-rules.cjs
+    node T01/tests/sparse-heads.cjs
 
 ## 使用与限制
 
@@ -47,6 +59,8 @@
 
 | 模型或组件 | 在系统中的用途 | 来源与许可说明 |
 | --- | --- | --- |
+| DM-Count | 双尺度区域密度估计 | [固定权重](https://huggingface.co/mlboydaisuke/DM-Count-Crowd-OpenVINO/tree/9a1d62c34612539efea53085f65144205908656d) · [声明](T01/model/DENSITY-NOTICE.txt) |
+| PET | 远景头部候选点 | [项目](https://github.com/cxliu0/PET) · [权重与许可](T01/model/PET-NOTICE.txt) |
 | Megvii YOLOX-S | 人体、车辆和物品候选 | [项目](https://github.com/Megvii-BaseDetection/YOLOX) · [ONNX 权重](https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx) · [Apache 2.0](T01/model/license-yolox.txt) |
 | tinylens head-detector-small，D-FINE | 密集人群中定位头部，用于计数 | [固定版本权重](https://huggingface.co/tinylens/head-detector-small/blob/c9ec90d7414daf7e2453577437ccd18dd392ae4d/onnx/model.onnx) · [随附许可](T01/model/license-crowd.txt) |
 | OpenAI CLIP ViT-B/32 | 场景、物品及图文特征匹配 | [原始项目](https://github.com/openai/CLIP) · [Xenova 量化图像模型](https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx) · [生成词组特征的文本模型](https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/text_model_quantized.onnx) · [MIT](T01/model/CLIP-license.txt) |

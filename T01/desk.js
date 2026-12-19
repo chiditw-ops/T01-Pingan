@@ -121,7 +121,8 @@ function annotate(i,plain=false,boxes=null,{project:n,series:frames,prefs:cfg,he
   const z=cfg.zone,x=z.x*w,y=z.y*h,a=z.w*w,b=z.h*h,col=n===2?'#b5400b':'#5141d8';
   g.fillStyle=n===2?'#f2762526':'#3029aa0b';g.fillRect(x,y,a,b);g.strokeStyle='white';g.lineWidth=4*s;g.strokeRect(x,y,a,b);g.strokeStyle=col;g.lineWidth=2.5*s;g.setLineDash([9*s,4*s]);g.strokeRect(x,y,a,b);g.setLineDash([]);
   label(x,Math.max(0,y-23*s),n===2?'禁行区':n===5?'观察区':'统计区 · '+cfg.area+' ㎡',col);
-  if(n===1&&heat){
+  if(r.quality?.density&&showBoxes&&(n===5||heat))window.paintDensity(g,f.density,w,h);
+  if(n===1&&heat&&!r.quality?.density){
     g.save();g.beginPath();g.rect(x,y,a,b);g.clip();
     const m=canvas(225,Math.max(1,Math.round(225*h/w))),mc=m.getContext('2d');
     for(const j of r.hits){let o=list[j];if(!o)continue;let p=o.x*m.width,q=o.y*m.height,grad=mc.createRadialGradient(p,q,0,p,q,19);grad.addColorStop(0,'#0009');grad.addColorStop(1,'#0000');mc.fillStyle=grad;mc.fillRect(p-20,q-20,40,40)}
@@ -134,12 +135,15 @@ function annotate(i,plain=false,boxes=null,{project:n,series:frames,prefs:cfg,he
   if(!plain&&n===8&&(!cfg.active||r.title==='不在启用时段'||(o.kind==='行人'&&list.some(m=>m.kind==='全脸面具'&&m.x===o.x&&m.y===o.y))))return;
   let x=(o.x-o.w/2)*w,y=(o.y-o.h/2)*h,a=o.w*w,b=o.h*h;
   if(!plain&&(n===1||n===5)){
-   if(!r.hits.includes(j)&&n===1)return;
+   if(!r.hits.includes(j)&&n===1&&!r.quality?.density)return;
+   if(o.method==='PET'){
+    g.beginPath();g.arc(o.x*w,o.y*h,2*s,0,Math.PI*2);g.fillStyle='#37f8e0';g.fill();g.strokeStyle='#013e49';g.lineWidth=s;g.stroke();return
+   }
    g.beginPath();g.arc(o.x*w,o.y*h,3.7*s,0,Math.PI*2);g.fillStyle='#3720ad';g.fill();g.strokeStyle='white';g.lineWidth=s*1.6;g.stroke();return
   }
   const hit=r?.hits.includes(j),cl=hit?'#b63712':o.kind==='行人'?'#007968':'#5040cc';
   g.strokeStyle='white';g.lineWidth=3.8*s;g.strokeRect(x,y,a,b);g.strokeStyle=cl;g.lineWidth=2.2*s;g.strokeRect(x,y,a,b);
-  if(list.length<15||hit)label(x,y-24*s,(plain?(j+1)+' ':'')+(o.subdued?'接触待核':o.kind)+(n===6||o.manual?' '+scoreLabel(o):''),cl)
+  if(list.length<15||hit)label(x,y-24*s,(plain?(j+1)+' ':'')+(o.subdued?'接触待核':o.kind==='行人'&&[3,4,8].includes(n)?'人员':o.kind)+(n===6||o.manual?' '+scoreLabel(o):''),cl)
  });
  return c
 }
@@ -202,7 +206,7 @@ async function send(i,title,detail){
 async function submitPatrol(project,series,i,prefs){
  const f=series[i],r=evaluateJA(project,series,i,prefs);
  if(!canSubmit()||!f||f.inferred||f.edited||!r.alert||duplicateAtPoint(series,f.cam))throw Error('请核对当前图片的时间、来源与候选。');
- const view=annotate(i,false,null,{project,series,prefs,heat:false});
+ const view=annotate(i,false,null,{project,series,prefs,heat:!!r.quality?.density});
  const rec={project,cam:f.cam,date:f.day,time:clock(f.t),title:r.title,source:f.source,batch:f.batch,originHash:f.hash,
    detail:('综合巡查 · '+r.detail).slice(0,980),image:resize(view,820).toDataURL('image/jpeg',.8),demo:false};
  if(project===4){
@@ -218,6 +222,7 @@ async function submitPatrol(project,series,i,prefs){
 }
 function download(data,name){let a=document.createElement('a');a.download=name;a.href=data;a.click()}
 function chart(r){
+ if(r.quality?.density)return '';
  const data=r.timeseries;if(data.length<2)return '<p class="minortxt">至少需两张不同时间的同点图片才能绘制人数变化。</p>';
  const max=Math.max(1,...data.map(p=>p[1])),x0=data[0][0],duration=data.at(-1)[0]-x0;
  const p=data.map(([x,y])=>[10+260*(x-x0)/Math.max(1,duration),76-60*y/max]),points=p.map(a=>a.join(',')).join(' ');
@@ -409,7 +414,7 @@ function collectSignals(){
   const settings=prefs.get(key),r=evaluateJA(n,frames,i,settings);
   if(!r.alert){previous.delete(key);continue}
   const prior=previous.get(key);
-  if(prior&&prior.title===r.title&&f.t>prior.end&&f.t-prior.end<=limit){
+  if(prior&&(!r.sequenceCut||r.quality?.density)&&prior.title===r.title&&f.t>prior.end&&f.t-prior.end<=limit){
    prior.end=f.t;prior.pictures.push(i);
    if(n===4&&r.context.length>prior.evidence){prior.focus=i;prior.evidence=r.context.length}
   }else{
@@ -449,6 +454,7 @@ function blockReason(r){
  if(n===4&&r.motionReview)return '画面大幅移动，请补充固定视角原图。';
  if((n===4||n===6)&&!r.alert)return '此图没有达到提示条件的候选。发现遗漏时，可先校正标注再送审。';
  if(n===5&&(r.title==='区域白名单'||r.title==='活动时段豁免'))return '当前区域或时段已豁免，已暂停送审。';
+ if(n===5&&r.quality?.density)return '仅有密度估算，无法生成连续计数证据。可导出本张图片核查。';
  if(n===8&&!r.alert)return '请在开启时段内选择有效提示。';
  return ''
 }
@@ -812,7 +818,7 @@ function evidence(r){
  g.font='21px sans-serif';g.fillText((frame().source)+'　|　仅供人工复核　|　'+r.metrics.map(([l,v,u])=>l+' '+v+u).join('   '),24,83,1145);
  g.font='18px sans-serif';g.fillText(r.detail,24,120,1145);
  items.forEach((i,j)=>{let x=(j%cols)*w/cols,y=145+row*Math.floor(j/cols),a=annotate(i),k=Math.min((w/cols-16)/a.width,(row-34)/a.height);g.drawImage(a,x+(w/cols-a.width*k)/2,y,a.width*k,a.height*k);g.fillStyle=i===idx?'#5100a9':'#394459';g.fillText((i===idx?'当前　':'')+clock(frames[i].t),x+18,y+row-10)});
- if(n===5){let a=r.timeseries,m=Math.max(1,...a.map(x=>x[1])),top=c.height-145;g.fillText('区内人数　'+clock(a[0][0])+' 至 '+clock(a.at(-1)[0]),24,top);g.strokeStyle='#00745c';g.lineWidth=3;g.beginPath();a.forEach(([t,v],i)=>{let x=30+1130*i/Math.max(1,a.length-1),y=top+115-80*v/m;g.lineTo(x,y);if(a.length<25)g.fillText(v,x-5,y-6)});g.stroke()}
+ if(n===5&&r.timeseries.length){let a=r.timeseries,m=Math.max(1,...a.map(x=>x[1])),top=c.height-145;g.fillText('区内人数　'+clock(a[0][0])+' 至 '+clock(a.at(-1)[0]),24,top);g.strokeStyle='#00745c';g.lineWidth=3;g.beginPath();a.forEach(([t,v],i)=>{let x=30+1130*i/Math.max(1,a.length-1),y=top+115-80*v/m;g.lineTo(x,y);if(a.length<25)g.fillText(v,x-5,y-6)});g.stroke()}
  views.forEach(({view,time,label},k)=>{
    const x=20+(k%2)*590,y=155+row+Math.floor(k/2)*316,scale=Math.min(560/view.width,260/view.height);
    g.drawImage(view,x,y,view.width*scale,view.height*scale);g.fillStyle='#163154';g.font='bold 20px sans-serif';g.fillText(label+'　'+time,x,y+289,560)

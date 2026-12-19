@@ -2,6 +2,8 @@
 (()=>{
 'use strict';
 const spec={
+ points:['image','points',[1,5120,3]],
+ density:['serving_default_args_0','serving_default_output_0_output',[1,1,64,64]],
  yolox:['images','output',[1,8400,85]],clip:['pixel_values','image_embeds',[1,512]],
  pose:['input','output_0',[1,1,17,3]],crowd:['pixel_values','scores',[1,300,5]]
 };

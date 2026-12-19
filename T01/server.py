@@ -678,7 +678,7 @@ STATIC = {"index.html","theme.js","theme.css","portal.css","city.webp","portal.j
           "crowd.js","vision79.js","props.js","rules.js","cover.js","detect.js","model/weights.js","model/LICENSE-OpenCV.txt","model/OpenCV-credits.txt"}
 import accelerator
 STATIC.update(("patrol.js","patrol.css","patrol-report.js","learn-center.js","learn-center.css","feedback.js","feedback.css","provider-ui.css","provider-ui.js"))
-STATIC.update(['flow.css','flow.js','situation.js','situation.css','mode.js', 'fast.js', 'semantic.js', 'autosearch.js', 'actions4.js', 'realobjects.js', 'photoengine.js', 'model/ort.js', 'neural.js', 'model/wasm.js', 'model/yolox.js', 'model/pose.js', 'model/crowd.js', 'model/clip.js'])
+STATIC.update(['flow.css','flow.js','situation.js','situation.css','mode.js', 'fast.js', 'semantic.js', 'autosearch.js', 'actions4.js', 'realobjects.js', 'photoengine.js', 'density.js', 'model/density.js', 'points.js', 'model/points.js', 'model/PET-NOTICE.txt', 'model/ort.js', 'neural.js', 'model/wasm.js', 'model/yolox.js', 'model/pose.js', 'model/crowd.js', 'model/clip.js'])
 from functools import lru_cache
 @lru_cache(maxsize=1)
 def browser_files():

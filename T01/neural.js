@@ -5,7 +5,7 @@ const names='person bicycle car motorcycle airplane bus train truck boat traffic
 window.weight64=Object.create(null);
 const active=new Map();
 function unpack(key){
- if(!['wasm','yolox','clip','pose','crowd'].includes(key))throw Error('未配置的模型');
+ if(!['wasm','yolox','clip','pose','crowd','density','points'].includes(key))throw Error('未配置的模型');
  if(active.has(key))return active.get(key);
  const work=new Promise((resolve,reject)=>{
    const script=document.createElement('script');script.src='model/'+key+'.js';

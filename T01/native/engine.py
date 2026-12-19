@@ -16,6 +16,9 @@ import onnxruntime as ort
 ort.disable_telemetry_events()
 _ROOT = Path(__file__).resolve().parents[1] / "model"
 _SPECS = {
+    "points": ("float32", (1, 3, 256, 256), (1, 5120, 3), "d3c80c3141e4541ed116cc1bde72b258d7065324514ae73eb63f8db08f154c6a"),
+    "density": ("float32", (1, 3, 512, 512), (1, 1, 64, 64),
+                "3e5a6c65a35f68f3115b23483f07cd7f0c1e7ad3c87db39638f1184852d96197"),
     # input type, input dimensions, exposed output dimensions, SHA-256 of decoded ONNX
     "yolox": ("float32", (1, 3, 640, 640), (1, 8400, 85),
               "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"),

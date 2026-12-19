@@ -70,6 +70,8 @@ window.scenePhoto=async(img,n,shared)=>{
  if(![3,4,6,8,9].includes(n))return {};
  const vector=await (shared?shared.once('scene',()=>embedding(img)):embedding(img));
  const result=scores(vector,n);
+ if(n===3)result.contact=scores(vector,4);
+ if(n===6&&window.propScene)result.prop=window.propScene(vector);
  if(n===9)result.bagColor=scores(vector,'bagColor');
  return result;
 };

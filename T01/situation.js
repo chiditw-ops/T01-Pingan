@@ -32,6 +32,14 @@
   function counts(panel,desk,n,r,health){
     const q=r.quality,o=r.outlook;
     const header=add(panel,'div',null,'st-line');
+    if(q.density){
+      add(header,'b','估算依据');
+      add(header,'span','全图定位候选 '+q.total+' 个');
+      if(q.remote)add(panel,'p','紫点 '+(q.total-q.remote)+' 个 · 青点 '+q.remote+' 个。青点只表示可能的远景头部位置，不能确认具体人数。');
+      add(panel,'p','全图直接估算约 '+q.density.all.coarse+' 人，放大密集区域复算后约 '+q.density.all.refined+' 人。两次估计不相加。');
+      add(panel,'p',q.reasons.join('、'),'st-warning');
+      return
+    }
     add(header,'b','全图 '+q.total+' 人');
     add(header,'span','区内 '+q.inside+'　区外 '+q.outside);
     const bar=add(panel,'div',null,'st-meter');

@@ -142,7 +142,29 @@ function cargo(img,objects,sem){
   loads.push(a);
   if(loads.length===4)break;
  }
- return loads.map(o=>proposal(o,'超大包裹','大件包装与承托关系待核',o.score*.85+scene*.15,'包装边界与承托关系'));
+ // A load can blend into a wall behind its carrier. Check for a tighter
+ // independent outline sharing the same support, before returning a wide
+ // overhead rectangle. Never grow a box or infer a new item from a person.
+ function alignLoad(q){
+  const base=q.y+q.h/2;
+  const carrier=refs.filter(p=>p.label==='person'&&p.score>=.55&&
+   q.w>1.35*p.w&&Math.abs(q.x-p.x)<.3*p.w&&
+   p.y-q.y>.35*p.h&&base>=p.y-.57*p.h&&base<=p.y-.21*p.h)
+   .sort((a,b)=>b.score-a.score)[0];
+  if(!carrier)return q;
+  const p=carrier;
+  let best=null,rank=-Infinity;
+  for(const b of top){
+   if(b.score<Math.max(.68,q.score-.17))break;
+   if(b.w>.92*q.w||b.w>1.23*p.w||b.w<.55*p.w||b.h<.23*p.h||
+    b.h>q.h*1.12||Math.abs(b.x-p.x)>.25*p.w||overlap(q,b)<.75||
+    Math.abs(b.y+b.h/2-base)>.08*p.h||b.near<.58||b.strength<.48||b.structure<.55)continue;
+   const strength=b.score+.12*b.near-.12*Math.abs(b.y+b.h/2-base)/p.h;
+   if(strength>rank){best=b;rank=strength}
+  }
+  return best||q;
+ }
+ return loads.map(alignLoad).map(o=>proposal(o,'超大包裹','大件包装与承托关系待核',o.score*.85+scene*.15,'包装边界与承托关系'));
 }
 function gear(img,objects,sem){
  const wearers=unique(objects.filter(o=>o.label==='person'&&o.score>=.32).map(o=>proposal(o,'行人','行人',o.score,'人体检测')),64,.7);
@@ -377,6 +399,27 @@ function guardedProp(img,cue){
  let guard=bins.indexOf(Math.max(...bins));
  if(guard>19){bins.reverse();left.reverse();right.reverse();guard=39-guard}
  if(guard<4||guard>15)return;
+ // Blunt training props can narrow continuously from a wide hilt to a
+ // flat tip. A taper alone is inconclusive. Require an actual bilateral
+ // guard, an inboard grip, a long continuous centre and smooth profile.
+ const span=left.map((l,i)=>right[i]-l+1);
+ const blade=span.slice(guard+2,-1);
+ const base=blade.slice(0,5).reduce((a,b)=>a+b,0)/5;
+ const end=blade.slice(-4).reduce((a,b)=>a+b,0)/4;
+ const handle=span.slice(1,guard-1);
+ if(base>=5&&len>9*base&&len<33*base&&end>.12*base&&end<.65*base&&
+    left[guard]<-1.05*base&&right[guard]>1.05*base&&bins[guard]>1.6*base&&
+    Math.abs(right[guard]+left[guard])<.65*base&&
+    handle.every(z=>z>=.23*base&&z<1.55*base)&&Math.min(...handle)<.84*base){
+  const tapered=blade.every((z,k)=>{
+   const i=k+guard+2;
+   const expected=base+(end-base)*k/(blade.length-1);
+   return z<=1.25*base&&Math.abs(z-expected)<.24*base&&
+    Math.abs(right[i]+left[i])<.52*base&&bins[i]>.64*z;
+  });
+  if(tapered)return proposal({x:(l+a+1)/(2*w),y:(t+d+1)/(2*h),w:(a-l+5)/w,h:(d-t+5)/h},
+   '长刀疑似','疑似护手式长形道具，需核对材质',clamp(.53+.27*cue,0,.80),'护手、握柄与渐窄外轮廓');
+ }
  const shaft=bins.slice(guard+3,32),W=shaft.reduce((s,z)=>s+z,0)/shaft.length;
  if(len/W<8||len/W>32||shaft.some(z=>z<.72*W||z>1.32*W))return;
  if(bins[guard]<2.25*W||left[guard]>-W||right[guard]<W||
@@ -390,6 +433,124 @@ function guardedProp(img,cue){
  return proposal({x:(l+a+1)/(2*w),y:(t+d+1)/(2*h),w:(a-l+5)/w,h:(d-t+5)/h},
   '长刀疑似','疑似有护手的长形道具，需核对实物',.48+.32*cue,'场景与完整护手轮廓复核');
 }
+// Extra CLIP ViT-B/32 text centroids for props and competing everyday
+// objects. Normalized means of unit text embeddings, float32 LE, base64.
+// Texts used with the bundled encoder's matching quantized text tower:
+// {"prop": ["toy swords", "a photo of swords and daggers", "a photo of a toy sword with a crossguard", "plastic swords", "a photo of fantasy prop weapons", "a foam sword for costume play", "stage props for a sword fight", "a sword with a long blade and a hilt", "a set of wooden and metal swords"], "blade": ["a knife with a blade and a handle", "a machete", "a photo of knives and blades", "a large chef knife", "a person holding a knife in their hand"], "rod": ["a row of wooden rods", "a photo of musical instruments and drumsticks", "a pair of hiking poles", "a long wooden stick", "a sports bat or a golf club", "a photo of brushes and pencils", "umbrellas and walking sticks", "a mop or a broom"], "tools": ["kitchen utensils", "scissors, pliers and tools", "a photo of everyday household items", "a spoon, a fork or a spatula", "a set of garden tools", "plastic bottles"], "ordinary": ["people in a street scene", "a group of people indoors", "a photo of a shelf in a shop", "a person playing sports", "a crowd of people", "an ordinary room", "street traffic"]}
+const captionVectors=Object.entries({"prop":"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","blade":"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","rod":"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","tools":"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","ordinary":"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"}).map(([key,s])=>[key,new Float32Array(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer)]);
+window.propScene=vector=>{
+ const logits=captionVectors.map(([k,v])=>[k,80*v.reduce((a,x,i)=>a+x*vector[i],0)]);
+ const peak=Math.max(...logits.map(x=>x[1])),sum=logits.reduce((a,[,x])=>a+Math.exp(x-peak),0);
+ return Object.fromEntries(logits.map(([k,x])=>[k,Math.exp(x-peak)/sum]));
+};
+// Search for a display of several separate, reflective, narrow blades.
+// Score both flanks along a sustained neutral ridge. Require a second
+// spatially distinct ridge with a compatible orientation. Ignore isolated
+// glints, one-sided boundaries and long poles with no nearby companion.
+function displayedProps(img,support){
+ const {w,h,p}=raster(img,320),L=Math.max(w,h);
+ if(L<120||Math.min(w,h)<64)return [];
+ const light=new Float32Array(w*h),candidates=[];
+ for(let i=0;i<w*h;i++){
+  const r=p[i*4],g=p[i*4+1],b=p[i*4+2];
+  light[i]=Math.min(r,g,b)-.6*(Math.max(r,g,b)-Math.min(r,g,b));
+ }
+ for(const rotate of [false,true]){
+  const W=rotate?h:w,H=rotate?w:h,dx=rotate?w:1,dy=rotate?1:w;
+  if(H<L*.35)continue;
+  for(let a=-8;a<=8;a++){
+   const slope=a*.05;
+   for(let x0=2;x0<W+Math.abs(slope)*H;x0+=2){
+    const base=x0-Math.max(slope,0)*H;
+    for(const gap of [4,7,11]){
+     let start=0,last=0,hits=0,strength=0;
+     for(let y=0;y<=H+9;y+=2){
+      const x=Math.round(base+y*slope),i=x*dx+y*dy;
+      if(y<H&&x>=gap&&x<W-gap&&light[i]>112){
+       const mid=light[i],left=mid-light[i-gap*dx],right=mid-light[i+gap*dx];
+       if(Math.min(left,right)>15&&left+right>55){
+        if(!hits)start=y;
+        last=y;hits++;strength+=Math.min(1,(left+right)/175);
+        continue;
+       }
+      }
+      if(!hits||y-last<10)continue;
+      const len=last-start+2,density=2*hits/len;
+      if(len>L*.22&&len>7*gap&&density>.50){
+       const v=(start+last)*.5,u=base+v*slope,wide=Math.abs(slope)*len+2.4*gap;
+       const rect=rotate?{x:v/w,y:u/h,w:len/w,h:wide/h}:{x:u/w,y:v/h,w:wide/w,h:len/h};
+       const score=.42*clamp(len/(.48*L))+.36*density+.22*strength/hits;
+       candidates.push({...rect,confidence:score,rotate,slope});
+      }
+      hits=0;strength=0;
+     }
+    }
+   }
+  }
+ }
+ const distinct=unique(candidates.filter(a=>a.confidence>.57),10,.26);
+ return distinct.filter(a=>distinct.some(b=>a!==b&&a.rotate===b.rotate&&Math.abs(a.slope-b.slope)<.5&&
+   (a.rotate?Math.abs(a.x-b.x)<(a.w+b.w)*.34:Math.abs(a.y-b.y)<(a.h+b.h)*.34)))
+  .slice(0,5).map(r=>proposal(r,'长刀疑似','疑似刀剑形道具，材质待核对',clamp(.32+.25*support+.29*r.confidence,0,.82),'道具语义与多组平行边缘'));
+}
+
+// On a reflective prop, illumination may change sign between the hilt
+// and tip. Track the two outside edges as a pair even across short gaps.
+// A long taper must be supported in several sections, in either rotation.
+function pairedEdges(img,cue){
+ const {w,h,p}=raster(img,256),L=Math.max(w,h);
+ if(L<140||Math.min(w,h)<52)return;
+ const light=new Uint8Array(w*h);
+ for(let i=0;i<w*h;i++)light[i]=(p[i*4]+2*p[i*4+1]+p[i*4+2])/4;
+ let best=null;
+ for(const turn of [false,true]){
+  const H=turn?w:h,W=turn?h:w,dx=turn?w:1,dy=turn?1:w;
+  if(H<.60*L)continue;
+  const dif=(x,y)=>light[(x+2)*dx+y*dy]-light[(x-2)*dx+y*dy];
+  const rows=[];
+  for(let y=3;y<H-2;y+=4){
+   const peaks=[];
+   for(let x=3;x<W-3;x++){
+    const v=dif(x,y);
+    if(Math.abs(v)<28||Math.abs(v)<Math.abs(dif(x-1,y))||Math.abs(v)<=Math.abs(dif(x+1,y)))continue;
+    peaks.push({x,v});
+   }
+   const list=[];
+   for(let i=0;i<peaks.length;i++)for(let j=i+1;j<peaks.length;j++){
+    const a=peaks[i],b=peaks[j],width=b.x-a.x;
+    if(width>.15*L)break;
+    if(width<.03*L||a.v*b.v>=0)continue;
+    list.push({l:a.x,r:b.x,width,y,gain:Math.min(Math.abs(a.v),Math.abs(b.v))});
+   }
+   rows.push(list.sort((a,b)=>b.gain-a.gain).slice(0,5));
+  }
+  for(let i=0;i<rows.length;i+=2)for(let j=i+Math.ceil(.40*L/4);j<rows.length;j+=2){
+   for(const a of rows[i])for(const b of rows[j]){
+    const length=b.y-a.y,sl=(b.l-a.l)/length,sr=(b.r-a.r)/length;
+    const taper=Math.min(a.width,b.width)/Math.max(a.width,b.width);
+    if(taper>.82||taper<.32||Math.abs(sl+sr)>.64||length<3.6*Math.max(a.width,b.width))continue;
+    let hits=0,first=-1,last=-1;
+    for(let k=0;k<rows.length;k++){
+     const y=k*4+3,lo=a.l+sl*(y-a.y),hi=a.r+sr*(y-a.y);
+     if(rows[k].some(q=>Math.abs(q.l-lo)<3&&Math.abs(q.r-hi)<3)){
+      if(first<0)first=y;
+      last=y;hits++;
+     }
+    }
+    const span=last-first+4,support=hits*4/span;
+    if(span<.47*L||support<.60||hits*4<.34*L)continue;
+    const strength=span*support*support;
+    if(best&&best.strength>=strength)continue;
+    const l=a.l+sl*((sl<0?last:first)-a.y)-3,r=a.r+sr*((sr<0?last:first)-a.y)+3;
+    const box=turn?{x:(first+last)/(2*w),y:(l+r)/(2*h),w:(span+10)/w,h:(r-l)/h}:
+     {y:(first+last)/(2*h),x:(l+r)/(2*w),h:(span+10)/h,w:(r-l)/w};
+    best={strength,support,box};
+   }
+  }
+ }
+ if(best)return proposal(best.box,'长刀疑似','疑似长形道具，材质待核对',.37+.25*cue+.24*best.support,'场景与双侧渐窄边缘');
+}
+
 function edged(img,objects,sem){
  const others=new Set(['umbrella','baseball_bat','tennis_racket','skis','snowboard','toothbrush','spoon','fork']);
  const controls=unique(objects.filter(o=>others.has(o.label)&&o.score>=.44).map(o=>proposal(o,'日常长物',o.label==='umbrella'?'雨伞':'日常长物',o.score,'物体检测')),8);
@@ -399,12 +560,35 @@ function edged(img,objects,sem){
  const aspect=img.width/img.height;
  // Thin coloured objects lying on a worktop can be confused with a
  // blade. For a weak, elongated proposal require separate edge evidence.
- const direct=knives.filter(o=>o.score>=.52||o.score>=.24&&cue>.35&&
+ const scene=sem.prop||{};
+ // A detector can mistake an entire row of drumsticks for knives.
+ // Only set aside very thin rods when both text comparisons agree.
+ const rods=scene.rod>.60&&cue<.10&&(sem.utensil||0)>.55;
+ const display=scene.prop>.35&&scene.prop>scene.rod*2&&scene.prop>scene.blade*2&&scene.ordinary<.10;
+ const direct=knives.filter(o=>!rods||Math.max(o.w*aspect,o.h)<5*Math.min(o.w*aspect,o.h))
+  .filter(o=>o.score>=.52||display&&cue>.2&&o.score>=.3||o.score>=.24&&cue>.35&&
   !(o.w*aspect>o.h*3&&o.w>.28||o.h>o.w*aspect*5&&o.h>.28));
  const out=direct.map(o=>{
   const containing=direct.find(a=>a!==o&&a.score>=o.score*.8&&a.w*a.h>o.w*o.h*1.5&&overlap(a,o)>.78);
-  return proposal(containing||o,'长刀疑似','可见刀具，需核对场景',clamp(.36+.55*o.score+.19*cue,0,.95),'物体检测与场景复核');
+  return proposal(containing||o,'长刀疑似','疑似刀形物，需核对原图',clamp(.36+.55*o.score+.19*cue,0,.95),'物体检测与场景复核');
  });
+ // Matte props are often classified as utensils. Compare their complete
+ // projected outline before looking for reflective multi-object displays.
+ if(!out.length&&!controls.length&&!people.length&&scene.prop>.32&&
+    scene.prop>scene.rod&&scene.prop>scene.tools&&scene.ordinary<.10){
+  const single=guardedProp(img,Math.max(cue,scene.prop));
+  if(single)out.push(single);
+ }
+ if(!out.length&&!controls.length&&!people.length){
+  if(scene.prop>.5&&cue>.5){
+   const paired=pairedEdges(img,Math.min(cue,scene.prop));
+   if(paired)out.push(paired);
+  }
+  // A close contest between a prop and a utensil needs independent,
+  // aligned ridges. This path cannot raise the score of a YOLO box.
+  const uncertain=scene.prop>.3&&scene.prop>scene.rod*1.5&&scene.prop>scene.blade*2&&scene.ordinary<.08;
+  if(!out.length&&(display||uncertain))out.push(...displayedProps(img,scene.prop));
+ }
  if(!out.length&&cue>.48&&cue>(sem.umbrella||0)*1.3&&cue>(sem.utensil||0)&&!controls.some(o=>o.tag==='雨伞'&&o.confidence>.55)){
   if(!knives.length&&cue>=.60&&cue>2*(sem.utensil||0)){
    const faces=taperedFaces(img,cue,controls);
