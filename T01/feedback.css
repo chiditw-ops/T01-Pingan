@@ -1,0 +1,103 @@
+.patrol :is(.pt-learning,.lc-intro){
+ --fl-surface:radial-gradient(ellipse 30% 130% at 4% 100%,#d6e8ff 0%,transparent 95%) padding-box,radial-gradient(ellipse 23% 170% at 100% 10%,#d8fbfa 0%,transparent 88%) padding-box,linear-gradient(108deg,#f0ebff,#faf8ff 55%,#eff7ff);
+ --fl-edge:linear-gradient(107deg,#7552fb,#aa99fc 45%,#70d9df 96%);
+ --fl-chip:#ffffffce;--fl-divider:#afa7eb69;--fl-ink:#302068;
+ display:flex;align-items:center;gap:clamp(15px,2vw,30px);
+ padding:19px clamp(16px,1.65vw,26px);margin:18px 0 0;
+ background:var(--fl-surface) padding-box,var(--fl-edge) border-box;
+ border:2px solid transparent;border-radius:18px;
+ box-shadow:0 7px 18px #4f35c312,inset 0 0 0 1px #ffffff94;
+}
+html[data-appearance=dark] .patrol :is(.pt-learning,.lc-intro){
+ --fl-surface:radial-gradient(ellipse 35% 160% at 2% 95%,#34357b,transparent 92%) padding-box,linear-gradient(110deg,#32255d,#242342 55%,#193756);
+ --fl-chip:#191a3899;--fl-divider:#a5a2f24d;--fl-ink:#faf7ff;
+ box-shadow:0 6px 18px #0609152b;
+}
+.patrol :is(.fl-lead,.fl-tools,.fl-cap,.fl-metrics){display:flex;align-items:center;gap:12px}
+.fl-icon{display:grid;place-items:center;flex:none;filter:drop-shadow(0 5px 5px #4624ce33)}
+.patrol .fl-icon>svg{width:75px;height:auto}
+.patrol .fl-cap{flex-wrap:wrap;gap:4px 10px}
+.patrol .fl-cap h3{font-size:22px;color:var(--fl-ink);font-weight:760;letter-spacing:-.4px}
+.patrol .fl-cap small{border:1px solid var(--fl-divider);border-radius:20px;background:var(--fl-chip);font-weight:600;font-size:12px;padding:2px 9px;color:var(--pt-purple)}
+.patrol .fl-lead p,.patrol .lc-intro p{margin:4px 0 0;color:var(--fl-ink);font-size:14px}
+.patrol .fl-lead p b,.patrol .lc-intro h2{color:var(--pt-purple);white-space:nowrap;font-weight:740}
+.patrol :is(.fl-lead p,.lc-intro h2) svg{vertical-align:-3px;margin-left:4px;width:18px;height:18px}
+.patrol .fl-metrics{flex:1;justify-content:space-evenly;gap:10px;align-self:stretch}
+.fl-metrics>div{flex:1;padding-left:clamp(12px,1.7vw,27px);position:relative}
+.fl-metrics>div:last-child{flex:1.16}
+.fl-metrics>div:before{content:"";position:absolute;top:10%;left:0;width:1px;height:80%;background:var(--fl-divider)}
+.fl-metrics strong{display:block;font-size:19px;line-height:1.5;font-weight:710;color:var(--fl-ink);font-variant-numeric:tabular-nums}
+.patrol .fl-tools{gap:9px;flex-shrink:0}
+.patrol .pt-learning .pt-btn{min-height:42px;font-size:14px;padding:9px 15px}
+.patrol #ptApi{color:var(--pt-purple);border-color:var(--fl-divider);background:var(--fl-chip)}
+.patrol #ptApi:hover{border-color:var(--pt-purple)}
+.patrol #ptLearn{background:linear-gradient(120deg,#7734ec,#5325da);box-shadow:0 4px 9px #4a26b82e,inset 0 1px #ffffff3d,inset 0 -2px #210f8130}
+.patrol #ptLearn:hover{filter:brightness(1.1)}
+#ptLearn span{font-size:18px;line-height:1}
+@media(max-width:1170px){
+ .patrol .fl-icon>svg{width:58px}
+ .patrol .fl-lead{gap:7px}
+ .patrol .pt-learning{gap:12px;padding:16px}
+ .patrol .fl-tools{flex-direction:column-reverse;align-items:stretch;gap:6px}
+ .patrol .pt-learning .pt-btn{min-height:35px;padding:6px 11px;font-size:13px}
+}
+@media(max-width:945px){
+ .patrol .pt-learning{display:grid;grid-template-columns:1fr auto;gap:14px}
+ .patrol .pt-learning .fl-metrics{grid-area:2/1/3/3;border-top:1px solid var(--fl-divider);padding-top:12px;text-align:center}
+ .fl-metrics>div{padding-left:0}
+ .fl-metrics>div:first-child:before{display:none}
+ .patrol .fl-tools{flex-direction:row;gap:8px}
+ .patrol .pt-learning .pt-btn{min-height:39px}
+}
+@media(max-width:670px){
+ .patrol .pt-learning{display:flex;flex-direction:column;gap:13px;padding:16px 14px;margin-top:14px;align-items:stretch}
+ .patrol .fl-tools{justify-content:stretch}
+ .patrol .fl-tools .pt-btn{flex:auto;padding:8px 5px}
+ .patrol .fl-cap h3{font-size:19px}
+ .patrol .fl-cap small{padding:1px 6px;font-size:11px}
+ .patrol .fl-lead p{font-size:13px}
+ .patrol .fl-lead{gap:10px}
+ .patrol .fl-metrics small{font-size:12px}
+ .fl-metrics strong{font-size:17px}
+ .patrol .pt-learning .fl-metrics{gap:4px;padding-top:10px}
+}
+@media(max-width:380px){
+ .patrol .fl-icon>svg{width:43px}
+ .patrol .fl-cap{gap:3px 5px}
+ .patrol .fl-cap h3{font-size:17px}
+ .patrol .fl-lead p{font-size:12px}
+ .patrol .fl-lead p svg{display:none}
+ .patrol .pt-learning{padding:12px 10px}
+ .patrol .fl-lead{gap:5px}
+ .patrol .fl-metrics small{font-size:11px}
+ .fl-metrics strong{font-size:15px}
+}
+.fl-consent{padding:15px 0 0;font-size:14px}
+.fl-consent small{display:block;margin-left:22px}
+#ptFeedback,.fl-signal{border-top:1px solid var(--pt-rule);margin-top:13px;padding-top:10px}
+.fl-signal{color:var(--pt-purple);font-weight:650;font-size:13px}
+.fl-title{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#ptFeedback .fl-title small{font-size:12px;flex:auto}
+.fl-title button{color:var(--pt-purple);font-size:13px}
+.fl-votes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.fl-votes button{padding:8px 2px;font-weight:600;font-size:13px;background:var(--pt-neutral);border:1px solid var(--pt-rule);border-radius:9px}
+.fl-votes button[aria-pressed=true],.fl-votes button:hover{background:var(--pt-soft);border-color:var(--pt-purple);color:var(--pt-purple)}
+#flCheck canvas{max-height:48vh;max-width:100%;object-fit:contain;display:block;margin:14px auto}
+#flCheck button{margin-top:14px}
+.pt-oline .fl-flag{font-size:11px;background:var(--pt-warm);color:var(--pt-orange);border-radius:6px;padding:1px 5px;white-space:nowrap}
+@media(max-width:540px){
+ #ptFeedback .fl-title{line-height:1.45}
+ .fl-votes button{min-height:39px}
+}
+
+.patrol .lc .lc-intro{margin:0 0 16px}
+.patrol #ptLearnMini{display:none}
+@media(max-width:670px){
+ .patrol #ptLearnMini{display:inline-flex;align-items:center;gap:4px;color:var(--pt-purple);background:var(--pt-soft);font-size:13px;font-weight:700;border-radius:18px;padding:7px 11px;border:1px solid #8052ff54}
+ .patrol #ptLearnMini span{font:700 16px/1 Arial,sans-serif}
+}
+@media(max-width:355px){
+ .patrol .pt-head:has(#ptLearnMini) .pt-local{display:none}
+}
+
+@media(max-width:500px){.patrol .pt-local:has(#ptPolicy:not(:empty)){font-size:0;gap:2px}.patrol #ptPolicy:not(:empty){font-size:12px}.patrol #ptPolicy:before{content:""} }

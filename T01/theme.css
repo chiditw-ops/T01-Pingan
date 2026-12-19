@@ -1,0 +1,103 @@
+/* 平安街区的主题按钮。屏幕配色不改动原图、Canvas 像素或纸质报告。 */
+html body button.pa-theme, #topbar button.pa-theme, #ja-gate button.pa-theme {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  color:var(--pa-text,#293854);font:600 13px/1.25 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+  background:var(--pa-surface,#f6f8fc);border:1px solid var(--pa-rule,#dae0ed);
+  border-radius:24px;padding:0 12px;height:38px;min-width:38px;min-height:38px;
+  white-space:nowrap;cursor:pointer;flex:none;vertical-align:middle;
+  letter-spacing:normal;box-sizing:border-box;
+}
+html body button.pa-theme svg{display:block;flex:none;width:18px;height:18px}
+html body button.pa-theme:is(:hover,:focus-visible), #topbar button.pa-theme:is(:hover,:focus-visible),
+#ja-gate button.pa-theme:is(:hover,:focus-visible){
+  color:var(--pa-accent,#550bb7);background:var(--pa-violet,#f2eaff);border-color:var(--pa-accent,#976ce2)
+}
+html body button.pa-theme:focus-visible{outline:3px solid var(--pa-accent,#8756ce);outline-offset:3px}
+#ja-gate .ja-top .ja-domain{margin-left:auto}
+header>.wrap button.pa-theme{float:right}
+.hmain .right-actions{align-items:center;gap:12px}
+@media(max-width:1080px){
+  html body button.pa-theme span{display:none}
+  html body button.pa-theme,#topbar button.pa-theme,#ja-gate button.pa-theme{padding:0;width:38px}
+}
+@media(max-width:680px){
+  #topbar .p-controls{gap:clamp(8px,3vw,16px)}
+  .p-line{column-gap:8px}
+  #ja-gate .ja-top .ja-domain{font-size:12px}
+  .hmain .right-actions{gap:6px}
+  .hmain{column-gap:7px}
+}
+@media(max-width:395px){
+  #topbar #pmode{padding:5px 7px}
+  #topbar #account span{display:none}
+  #topbar #account{padding:0}
+  #topbar #how{width:22px}
+  #topbar .p-controls{gap:8px}
+  #ja-gate .ja-top .ja-domain svg{display:none}
+}
+@media(max-width:351px){
+  #topbar #pmode span{display:none}
+  #topbar #pmode{font-size:11px;padding:6px}
+  #topbar .p-controls{gap:6px}
+  #topbar .p-logo{font-size:19px!important}
+  #ja-gate .ja-top .ja-domain{display:none}
+  .hmain .right-actions .jump{font-size:12px;padding:6px 9px}
+}
+@media print{
+  html[data-appearance]{color-scheme:only light!important}
+  html body button.pa-theme,#topbar button.pa-theme,#ja-gate button.pa-theme{display:none!important}
+}
+@media screen {
+  html[data-appearance=dark] {
+    --pa-mode:dark;--pa-base:#101622;--pa-surface:#1b2536;--pa-raised:#243147;
+    --pa-rule:#36435a;--pa-line:#526682;--pa-text:#edf2fc;--pa-body:#c1cee2;--pa-muted:#acbcd3;
+    --pa-brand:#d8e8ff;--pa-accent:#c5aeff;--pa-violet:#30274f;--pa-action:#7140cd;--pa-hover:#6333bc;
+    --pa-blue:#9ac9ff;--pa-blueBg:#192e4b;--pa-teal:#7ae2c6;--pa-tealBg:#143735;
+    --pa-yellow:#ffc587;--pa-yellowBg:#422c1a;--pa-red:#ffacbc;--pa-redBg:#442334;
+    --pa-shadow:#030810a8;--pa-veil:#050b18a8;
+    scrollbar-color:#526682 #141c2b;
+    color-scheme:dark!important;color:var(--pa-text);background:var(--pa-base)
+  }
+  html[data-appearance=dark] :where(input,select,textarea,dialog){color-scheme:dark}
+  html[data-appearance=dark] :where(input,textarea):not([type=checkbox]){caret-color:var(--pa-accent)}
+  html[data-appearance=dark] :where(select option,select optgroup){background:var(--pa-surface);color:var(--pa-text)}
+  html[data-appearance=dark] ::selection{background:#513d88;color:#fff}
+  html[data-appearance=dark] :focus-visible{outline-color:var(--pa-accent)}
+  html[data-appearance=dark] a:not([class]):not([id]):not(nav a):not(.site a){color:var(--pa-blue)}
+  html[data-appearance=dark] :is(.p-logo,.ja-brand,.p-word,.p-report,.wordmark)::before{filter:brightness(1.6) saturate(.84)}
+  html[data-appearance=dark] :is(.p-logo,.ja-brand,.p-word,.p-report,.wordmark){color:var(--pa-brand)!important}
+  html[data-appearance=dark] :is(.p-logo,.ja-brand,.p-word,.p-report,.wordmark):hover{color:var(--pa-blue)!important}
+  html[data-appearance=dark] #topbar :is(#pform,#pinput),
+  html[data-appearance=dark] body :is(#modal,.jsq,.rv,#ja-gate,#ja-account) :is(input:not([type=checkbox]):not([type=radio]),select,textarea){
+    background-color:#141e2e!important;color:var(--pa-text)!important;caret-color:var(--pa-accent)!important
+  }
+  html[data-appearance=dark] #pform{border-color:#9f81e8}
+  html[data-appearance=dark] #pform:focus-within{border-color:var(--pa-accent);box-shadow:0 0 0 3px #a88cfe33}
+  html[data-appearance=dark] #topbar.extraTabs #pmenu{box-shadow:-14px 0 14px -5px var(--pa-base)}
+  html[data-appearance=dark] #topbar .p-nav-wrap{border-bottom:1px solid var(--pa-rule)}
+  html[data-appearance=dark] #pmode span,html[data-appearance=dark] .p-point{background:#b896ff}
+  html[data-appearance=dark] .p-feature{background:#1b2538}
+  html[data-appearance=dark] #phits,html[data-appearance=dark] #snack,html[data-appearance=dark] #ja-gate .ja-sheet,
+  html[data-appearance=dark] body :is(dialog,#modal,#ja-account,.rv-dialog,.dcontent,#modal>.sectionhd){background:var(--pa-surface)}
+  html[data-appearance=dark] body :is(#modal,.rv-dialog,#ja-account)::backdrop{background:var(--pa-veil)}
+  html[data-appearance=dark] #ja-gate .ja-horizon{opacity:.84}
+  html[data-appearance=dark] .stage .togglej input:not(:checked){background:#495b75;color:var(--pa-text)}
+  html[data-appearance=dark] #pnav a[aria-current]:after,html[data-appearance=dark] .p-dots button[aria-pressed=true]::before{background:var(--pa-accent)}
+  html[data-appearance=dark] .stage .togglej input:before{background:white}
+  html[data-appearance=dark] .stage .togglej input:checked{background:#8151df}
+  html[data-appearance=dark] .rv-map>svg [fill="#f0eff5"]{fill:#202e43}
+  html[data-appearance=dark] .rv-map>svg [fill="#c9ebd9"]{fill:#25534b}
+  html[data-appearance=dark] .rv-map>svg [fill="#dedeea"]{fill:#304157}
+  html[data-appearance=dark] .rv-map>svg [stroke="#fff"]{stroke:#566887}
+  html[data-appearance=dark] .rv-map>svg [stroke="#ffdd98"]{stroke:#b58249}
+  html[data-appearance=dark] .rv-map>svg [stroke="#9cd5fa"]{stroke:#2a5e89}
+  html[data-appearance=dark] .rv-map>svg [fill="#5b7193"],html[data-appearance=dark] .rv-map>svg [fill="#64728e"]{fill:#bccae0}
+  html[data-appearance=dark] .rv-curve svg path{stroke:var(--pa-rule)}
+  html[data-appearance=dark] .rv-curve svg polyline{stroke:var(--pa-accent)}
+  html[data-appearance=dark] .rv-curve svg circle{fill:var(--pa-accent)}
+  html[data-appearance=dark] .rv-map>small{background:#151a2ad9;color:var(--pa-text)}
+  html[data-appearance=dark] .p-dots button:not([aria-pressed=true])::before{background:#64728d}
+  html[data-appearance=dark] .stage .slide.here{color:var(--pa-accent)}
+  html[data-appearance=dark] #ja-gate .ja-sheet .ja-msg{color:var(--pa-red)}
+  html[data-appearance=dark] .pa-theme svg{color:#ffca79}
+}

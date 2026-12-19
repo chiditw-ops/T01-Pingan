@@ -1,0 +1,67 @@
+/* Shared by the patrol view and the settings dialog outside it. */
+.pv{
+  --pv-ink:var(--pt-ink,var(--pa-text,#191634));
+  --pv-muted:var(--pt-muted,var(--pa-body,#646580));
+  --pv-line:var(--pt-rule,var(--pa-rule,#e4e4ef));
+  --pv-paper:var(--pt-paper,var(--pa-base,#fff));
+  --pv-accent:var(--pt-purple,var(--pa-accent,#5821cb));
+  --pv-fill:var(--pt-fill,#6326dd);
+  --pv-red:var(--pt-red,#bd3543);
+  min-width:0;color:var(--pv-ink);overflow-wrap:anywhere;
+  font:14px/1.6 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+}
+.pv *{box-sizing:border-box;min-width:0}
+.pv [hidden],.pv:empty,#pvStatus:empty{display:none!important}
+#pt .pv{margin:14px 0 0;border:1px solid var(--pv-line);border-radius:13px;padding:14px 16px;background:var(--pt-neutral)}
+#ptDetail .pv{padding:12px;font-size:13px}
+#pt .pv p,#modal .pv p{font-size:inherit;line-height:1.6;margin:6px 0;color:inherit}
+#pt .pv strong{display:inline;margin:0;font-size:inherit}
+#pt .pv .pv-muted,#modal .pv .pv-muted{color:var(--pv-muted);font-size:13px}
+#pt .pv .pv-error,#modal .pv .pv-error{color:var(--pv-red)}
+#modal .pv .pv-ok{color:var(--pt-green,#067a65)}
+.pv .pv-heading,.pv .pv-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pv .pv-actions{margin:12px 0 0}
+.pv .pv-result{color:var(--pv-accent);font-weight:650}
+.pv .pv-dest{margin:8px 0;display:flex;align-items:baseline;gap:2px 12px;flex-wrap:wrap;font-size:13px;line-height:1.6}
+.pv .pv-dest b{color:var(--pv-accent);white-space:nowrap}
+.pv .pv-dest span{unicode-bidi:isolate;direction:ltr}
+.pv summary{cursor:pointer;font-weight:600;color:var(--pv-accent);margin:6px 0}
+#pt .pv canvas{width:auto;max-width:100%;height:auto;display:block;border-radius:8px}
+#modal .pv fieldset{margin:0;padding:0;border:0;min-inline-size:0}
+#modal .pv .pv-field{display:block;margin:14px 0 4px;color:var(--pv-ink);font-weight:600}
+#modal .pv .pv-field input{display:block;width:100%;background:var(--pv-paper);padding:9px 11px;margin:4px 0;border:1px solid var(--pv-line);border-radius:9px;font:inherit;font-weight:400;color:var(--pv-ink)}
+:is(#pt,#modal) .pv .pv-check{display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:6px 0;color:var(--pv-ink);font-size:14px;font-weight:600}
+:is(#pt,#modal) .pv .pv-check input{appearance:auto;accent-color:var(--pv-fill);width:17px;height:17px;flex:none;margin:3px 0 0}
+:is(#pt,#modal) .pv button.pv-btn{display:inline-flex;align-items:center;justify-content:center;padding:7px 13px;min-height:36px;border:1px solid var(--pv-line);color:var(--pv-accent);background:var(--pv-paper);border-radius:10px;font:inherit;font-weight:600;line-height:1.5;cursor:pointer}
+:is(#pt,#modal) .pv button.pv-main{background:var(--pv-fill);border-color:transparent;color:#fff}
+:is(#pt,#modal) .pv button.pv-delete{color:var(--pv-red)}
+:is(#pt,#modal) .pv button.pv-btn:hover:enabled{border-color:var(--pv-accent);filter:brightness(.97)}
+:is(#pt,#modal) .pv button.pv-btn:disabled{opacity:.48;cursor:default}
+:is(#pt,#modal) .pv :is(input,button,summary):focus-visible{outline:2px solid var(--pv-accent);outline-offset:2px}
+#pt .pv #pvSettings{margin-top:6px}
+@media(max-width:580px){
+  #pt .pv{padding:12px;font-size:13px}
+  #modal .pv .pv-actions button{flex:auto}
+}
+
+#modal #pvActive{font-size:13px;color:var(--pv-accent);margin:0 0 12px;line-height:1.5;font-weight:600}
+#modal .pv-switch{display:grid;grid-template-columns:1fr 1fr;padding:4px;border:1px solid var(--pv-line);border-radius:13px;background:var(--pt-neutral)}
+#modal .pv-switch .pv-btn{background:none;border:1px solid transparent;color:var(--pv-muted);font-weight:680}
+#modal .pv-switch .pv-btn[aria-pressed=true]{background:var(--pv-paper);color:var(--pv-accent);border:1px solid var(--pv-accent);box-shadow:0 2px 7px #38139c15}
+#modal #pvPresets{font-size:13px;margin:9px 0;gap:6px;color:var(--pv-muted)}
+#modal #pvPresets button{padding:5px 11px;min-height:32px;flex:none}
+#modal .pv-models{display:flex;gap:8px;align-items:stretch;margin-top:8px;flex-wrap:wrap}
+#modal .pv-models select{flex:1;min-width:105px;background:var(--pv-paper);color:var(--pv-ink);border:1px solid var(--pv-line);padding:6px;border-radius:9px;font:inherit;max-width:100%}
+#modal .pv-models button{font-size:13px}
+#modal .pv .pv-field{margin:10px 0 4px}
+#modal #pvStatus:not(:empty){margin:10px 0 0;font-weight:600}
+#modal #pvSafety{margin:10px 0 0}
+@media(max-width:480px){
+ #modal #pvConfig .pv-btn{font-size:13px;padding:7px 9px}
+ #modal #pvPresets{gap:4px}
+ #modal #pvConfig .pv-actions{gap:6px}
+ #modal #pvConfig .pv-actions>button{padding:7px 6px}
+}
+.pv-disagree{padding:9px 11px;border-radius:8px;background:var(--pt-warm);color:var(--pt-orange);margin:8px 0}
+
+#pt .pv .pv-locked{color:var(--pt-green);font-weight:600}

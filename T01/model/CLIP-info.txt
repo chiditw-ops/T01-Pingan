@@ -1,0 +1,183 @@
+﻿CLIP ViT-B/32  |  离线画面语义辅助
+原始模型   https://github.com/openai/CLIP
+权重说明   https://huggingface.co/Xenova/clip-vit-base-patch32
+许可文本   CLIP-license.txt  (MIT)
+图像模型   https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx
+原始图像模型 SHA-256   583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299
+文本模型仅用于构建   https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/text_model_quantized.onnx
+原始文本模型 SHA-256   73baab855d406190da9faa498cfedf65f15cf309f4cc7385b7b032e6d08e5c3a
+分词器 SHA-256   f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd
+
+本机使用量化图像编码器，交付时仅作 Base64 封装。词组通过对应量化文本编码器逐句生成，各取 512 维单位向量，按小端 float32 写入 semantic.js。运行时无需文本模型、标注文件或网络。输入整幅 RGB 图缩放为 224 × 224，按 CLIP 通道均值和标准差归一化。组内取单句最高相似度的 56% 与均值的 44%，乘 80 后用 softmax 换算相对分值。词组覆盖范围与先验会影响该分值。
+
+该模块只辅助人工复核。相对分值不是事件发生概率，无法证明暴力、伤病、危险性、身份或动机。体育、道具、背景文字、低清图像和局部遮挡等均可能造成误判。未经独立现场测试与审核不得自动采取处置措施。
+
+场景提示词
+{
+  "3": {
+    "fall": [
+      "A collapsed person lying on the ground with nobody around.",
+      "An unconscious casualty lying on the floor during first aid.",
+      "A man lying on his side in the recovery position.",
+      "A person has fallen to the ground on the sidewalk."
+    ],
+    "yoga": [
+      "A yoga class lying flat on their backs on exercise mats.",
+      "A person relaxing in yoga corpse pose on a mat.",
+      "A person sleeping on the beach."
+    ],
+    "stretcher": [
+      "Rescuers carrying someone on a stretcher.",
+      "Paramedics performing an evacuation drill with a medical stretcher.",
+      "An injured patient on a stretcher being carried by emergency workers."
+    ],
+    "standing": [
+      "People standing or walking upright on the street.",
+      "People walking in a public place."
+    ],
+    "sitting": [
+      "Someone sitting down on a chair.",
+      "Two people crouching or squatting on the street."
+    ],
+    "other": [
+      "An outdoor scene in a city.",
+      "A landscape or an empty floor.",
+      "Ordinary objects and furniture."
+    ]
+  },
+  "4": {
+    "fight": [
+      "Two people punching each other in a street fight.",
+      "People fighting outside in a chaotic brawl.",
+      "A physical assault with people kicking and hitting each other."
+    ],
+    "sport": [
+      "A martial arts competition or judo training on mats in a sports hall.",
+      "Professional boxing match with boxing gloves.",
+      "Spectators watching a boxing match in a ring.",
+      "An athletic wrestling competition."
+    ],
+    "performance": [
+      "A dance performance or stage show.",
+      "People dancing together in a public square."
+    ],
+    "hug": [
+      "Two people embracing each other.",
+      "Friends hugging or shaking hands."
+    ],
+    "other": [
+      "People walking along a busy street.",
+      "An ordinary scene with pedestrians standing around.",
+      "An empty hall with no people."
+    ]
+  },
+  "6": {
+    "knife": [
+      "Close-up of a hand holding a kitchen knife with a visible blade.",
+      "A kitchen knife cutting vegetables on a cutting board.",
+      "A chef is slicing meat with a sharp knife.",
+      "A person holding a large knife or blade."
+    ],
+    "utensil": [
+      "A waiter at a buffet counter serving food onto plates.",
+      "Someone working at a kitchen counter with ordinary utensils, pots and pans.",
+      "A spoon or fork or chopsticks being used to eat or serve food.",
+      "A long ordinary object such as a stick or tool."
+    ],
+    "umbrella": [
+      "A person holding an umbrella.",
+      "An umbrella or a parasol.",
+      "An open umbrella held by people in a crowd outdoors.",
+      "People standing outside with umbrellas to block the sun."
+    ],
+    "other": [
+      "People walking outside in the street.",
+      "An ordinary scene in a city.",
+      "Daily activities in a room.",
+      "A crowd attending an outdoor event."
+    ]
+  },
+  "8": {
+    "box": [
+      "A person carrying large brown cardboard boxes.",
+      "A person transporting a large package on a bicycle.",
+      "A huge cardboard shipping crate or carton.",
+      "Moving a large bulky cardboard parcel."
+    ],
+    "helmet": [
+      "A motorcyclist wearing a protective helmet and riding gear.",
+      "A rider wearing a full face motorcycle helmet."
+    ],
+    "fullmask": [
+      "A person with their entire face hidden by a balaclava.",
+      "A person wearing a sealed costume mask covering the entire face."
+    ],
+    "mask": [
+      "A person in a medical face mask covering the nose and mouth.",
+      "A person wearing a cap or a surgical mask."
+    ],
+    "other": [
+      "Pedestrians walking along an ordinary street.",
+      "Busy traffic in a city.",
+      "People in normal everyday clothes."
+    ]
+  },
+  "9": {
+    "backpack": [
+      "A person carrying a backpack on their back.",
+      "Close-up of a rucksack with shoulder straps.",
+      "A backpack."
+    ],
+    "car": [
+      "A parked passenger car or sedan.",
+      "A photograph of a car."
+    ],
+    "bicycle": [
+      "A bicycle or e-bike on a street.",
+      "A cyclist riding a bike."
+    ],
+    "suitcase": [
+      "Rolling wheeled luggage with a handle.",
+      "A traveler with a suitcase."
+    ],
+    "other": [
+      "Pedestrians on a street.",
+      "An ordinary outdoor scene.",
+      "An empty public space."
+    ]
+  },
+  "bagColor": {
+    "red": [
+      "A red backpack with straps.",
+      "A person carrying a red backpack on their back."
+    ],
+    "black": [
+      "A black backpack with straps.",
+      "A person carrying a black backpack on their back."
+    ],
+    "blue": [
+      "A blue backpack with straps.",
+      "A person carrying a blue backpack on their back."
+    ],
+    "green": [
+      "A green backpack with straps.",
+      "A person carrying a green backpack on their back."
+    ],
+    "yellow": [
+      "A yellow backpack with straps.",
+      "A person carrying a yellow backpack on their back."
+    ],
+    "white": [
+      "A white backpack with straps.",
+      "A person carrying a white backpack on their back."
+    ],
+    "brown": [
+      "A brown backpack with straps.",
+      "A person carrying a brown backpack on their back."
+    ],
+    "other": [
+      "A multicolored bag.",
+      "A scene of people outdoors."
+    ]
+  }
+}

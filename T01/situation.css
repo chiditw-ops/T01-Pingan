@@ -1,0 +1,23 @@
+.st-panel{margin:0 16px 12px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.st-panel b{font-size:13px;color:var(--ink)}
+.st-panel select{max-width:58%;min-width:0;padding:3px;border-radius:5px;color:var(--ink);border:1px solid var(--line);background:var(--pa-surface,#f1f4fa)}
+.st-panel .st-pair{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+.st-panel .st-pair button{min-width:0;border-radius:6px;overflow:hidden;background:var(--pa-surface,#f1f4fa);padding:0;color:var(--ink);font-size:12px}
+.st-panel .st-pair canvas{width:100%;height:auto;display:block;background:#182239}
+.st-panel .st-line{display:flex;justify-content:space-between;gap:4px 8px;align-items:center;flex-wrap:wrap}
+.st-panel .st-meter{height:5px;margin:6px 0;border-radius:4px;background:var(--line);overflow:hidden}
+.st-panel .st-meter i{display:block;height:100%;background:var(--brand)}
+.st-panel .st-forecast{margin-top:8px}
+.st-panel .st-warning{color:#99480e;font-weight:600}
+.st-panel .st-advice,.st-panel summary,.st-panel .st-ref{color:var(--brand);font-weight:600}
+.st-panel summary,.st-panel .st-ref{margin-top:4px;padding:3px 0;text-align:left}
+.st-panel .st-ref{text-decoration:underline;text-underline-offset:3px}
+.st-panel .st-grid,.st-panel .st-slots{display:grid;gap:3px;margin:7px 0;grid-template-columns:repeat(5,minmax(0,1fr));text-align:center}
+.st-panel .st-grid span,.st-panel .st-slots button{border-radius:5px;background:var(--pa-surface,#f1f4fa);padding:3px 0}
+.st-panel .st-grid b{display:block;color:inherit}
+.st-panel .st-slots{grid-template-columns:repeat(11,minmax(0,1fr))}
+.st-panel .st-slots button{color:var(--brand);font-size:12px;min-width:0;min-height:32px;font-weight:600;border:1px solid var(--line)}
+.st-panel .st-slots button:disabled{color:var(--muted);border-style:dashed}
+.st-panel .st-slots button.st-current,.st-panel .st-slots button:not(:disabled):hover{background:var(--brand);color:white;opacity:1;border-color:var(--brand);border-style:solid}
+html[data-appearance=dark] .st-panel .st-warning{color:#ffbe7b}
+html[data-appearance=dark] .st-panel .st-slots button.st-current,html[data-appearance=dark] .st-panel .st-slots button:not(:disabled):hover{color:#241839}
